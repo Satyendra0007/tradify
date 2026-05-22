@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+const http = require('http');
+const https = require('https');
 const Message = require('./message.model');
 const Deal    = require('../deal/deal.model');
 const { getIO } = require('../../socket');
@@ -71,6 +73,64 @@ const resolveAttachmentUrl = (url = '') => {
   }
   return candidates;
 };
+
+const forceCloudinaryAttachment = (url = '') => {
+  try {
+    const parsed = new URL(url);
+    if (/cloudinary\.com$/i.test(parsed.hostname) && /\/(image|raw)\/upload\//i.test(parsed.pathname) && !/\/fl_attachment\//i.test(parsed.pathname)) {
+      parsed.pathname = parsed.pathname.replace(/\/(image|raw)\/upload\//i, '/$1/upload/fl_attachment/');
+      return parsed.toString();
+    }
+  } catch {
+    // ignore
+  }
+  return url;
+};
+
+const fetchBinaryUrl = (inputUrl, redirectCount = 0) => new Promise((resolve, reject) => {
+  if (!inputUrl) {
+    resolve({ ok: false, status: 0, headers: {}, buffer: Buffer.alloc(0) });
+    return;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(inputUrl);
+  } catch {
+    resolve({ ok: false, status: 0, headers: {}, buffer: Buffer.alloc(0) });
+    return;
+  }
+
+  const client = parsed.protocol === 'http:' ? http : https;
+  const req = client.request(parsed, {
+    method: 'GET',
+    headers: { 'User-Agent': 'Tradafy-Attachment-Proxy/1.0' }
+  }, (res) => {
+    const status = Number(res.statusCode || 0);
+    const location = res.headers?.location;
+
+    if (status >= 300 && status < 400 && location && redirectCount < 5) {
+      const redirectedUrl = new URL(location, parsed).toString();
+      res.resume();
+      fetchBinaryUrl(redirectedUrl, redirectCount + 1).then(resolve).catch(reject);
+      return;
+    }
+
+    const chunks = [];
+    res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+    res.on('end', () => {
+      resolve({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: res.headers || {},
+        buffer: Buffer.concat(chunks),
+      });
+    });
+  });
+
+  req.on('error', reject);
+  req.end();
+});
 
 // ─── SEND MESSAGE ────────────────────────────────────────────────────────────
 // @route   POST /api/messages
@@ -246,6 +306,7 @@ const downloadAttachment = async (req, res) => {
     }
 
     const { messageId, attachmentIndex } = req.params;
+    const disposition = String(req.query.disposition || 'attachment').toLowerCase() === 'inline' ? 'inline' : 'attachment';
     const index = Number.parseInt(attachmentIndex, 10);
     if (!isValidId(messageId) || Number.isNaN(index)) {
       return res.status(400).json({ success: false, message: 'Invalid download request.' });
@@ -274,7 +335,7 @@ const downloadAttachment = async (req, res) => {
     let selectedUrl = '';
     for (const candidate of candidates) {
       try {
-        upstreamResponse = await fetch(candidate);
+        upstreamResponse = await fetchBinaryUrl(candidate);
         selectedUrl = candidate;
         if (upstreamResponse.ok) break;
       } catch (error) {
@@ -283,16 +344,21 @@ const downloadAttachment = async (req, res) => {
     }
 
     if (!upstreamResponse || !upstreamResponse.ok) {
-      return res.status(502).json({ success: false, message: 'Unable to fetch attachment from storage.' });
+      const primaryUrl = candidates[0] || normalizeAttachmentUrl(attachment.url);
+      if (!primaryUrl) {
+        return res.status(502).json({ success: false, message: 'Unable to fetch attachment from storage.' });
+      }
+      const redirectTarget = disposition === 'inline' ? primaryUrl : forceCloudinaryAttachment(primaryUrl);
+      return res.redirect(302, redirectTarget);
     }
 
-    const contentType = upstreamResponse.headers.get('content-type') || getContentTypeFromName(attachment.name || selectedUrl);
-    const buffer = Buffer.from(await upstreamResponse.arrayBuffer());
+    const contentType = upstreamResponse.headers['content-type'] || getContentTypeFromName(attachment.name || selectedUrl);
+    const buffer = upstreamResponse.buffer;
     const filename = safeFilename(attachment.name || getAttachmentName(selectedUrl, index));
 
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Length', buffer.length);
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
     return res.status(200).send(buffer);
   } catch (error) {
     console.error('[downloadAttachment]', error);

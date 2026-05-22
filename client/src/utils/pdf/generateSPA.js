@@ -3,6 +3,7 @@ import {
   addFooter,
   addParagraph,
   addSectionHeading,
+  addSignatureBlock,
   buildPdfFilename,
   createPdfDoc,
   formatCurrency,
@@ -26,6 +27,8 @@ export async function generateSPA({
   generatedOn,
   additionalDetails = [],
   source = {},
+  signatureDataUrl = null,
+  viewerRole = 'supplier',
 }) {
   const filename = buildPdfFilename('SPA', dealName);
   const { doc, state } = createPdfDoc({
@@ -143,12 +146,15 @@ export async function generateSPA({
   }
 
   addSectionHeading(doc, state, '18. Signatures');
-  addParagraph(doc, state, 'Seller: ___________________');
-  addParagraph(doc, state, 'Name:');
-  addParagraph(doc, state, 'Title:');
-  addParagraph(doc, state, 'Buyer: ___________________');
-  addParagraph(doc, state, 'Name:');
-  addParagraph(doc, state, 'Title:');
+  const isSupplierSigner = viewerRole === 'supplier';
+  const signerLabel = isSupplierSigner ? (supplierName || 'Supplier') : (buyerName || 'Buyer');
+  const signerCompany = isSupplierSigner ? (supplierCompanyName || '') : (buyerCompanyName || '');
+  addSignatureBlock(doc, state, {
+    signerLabel,
+    companyName: signerCompany,
+    date: formattedDate,
+    signatureDataUrl,
+  });
 
   addSectionHeading(doc, state, 'Disclaimer');
   addParagraph(doc, state, 'This document is a general template and does not constitute legal advice. Legal review is recommended before execution.');

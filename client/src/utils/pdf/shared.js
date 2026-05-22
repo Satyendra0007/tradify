@@ -215,7 +215,7 @@ export function addKeyValueGrid(doc, state, items, { columns = 2 } = {}) {
   });
 }
 
-export function addSignatureBlock(doc, state, { signerLabel = 'Authorized Signatory', companyName = '', date = formatDate() } = {}) {
+export function addSignatureBlock(doc, state, { signerLabel = 'Authorized Signatory', companyName = '', date = formatDate(), signatureDataUrl = null } = {}) {
   ensureSpace(doc, state, 92);
 
   doc.setDrawColor(...PDF_THEME.border);
@@ -227,9 +227,20 @@ export function addSignatureBlock(doc, state, { signerLabel = 'Authorized Signat
   doc.setTextColor(...PDF_THEME.muted);
   doc.text('Signature', state.x + 12, state.y + 16);
 
-  doc.setDrawColor(...PDF_THEME.text);
-  doc.setLineWidth(0.9);
-  doc.line(state.x + 12, state.y + 38, state.x + 180, state.y + 38);
+  if (signatureDataUrl) {
+    try {
+      doc.addImage(signatureDataUrl, 'PNG', state.x + 12, state.y + 18, 100, 18);
+    } catch (_e) {
+      // fallback: draw blank line if image fails
+      doc.setDrawColor(...PDF_THEME.text);
+      doc.setLineWidth(0.9);
+      doc.line(state.x + 12, state.y + 38, state.x + 180, state.y + 38);
+    }
+  } else {
+    doc.setDrawColor(...PDF_THEME.text);
+    doc.setLineWidth(0.9);
+    doc.line(state.x + 12, state.y + 38, state.x + 180, state.y + 38);
+  }
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);

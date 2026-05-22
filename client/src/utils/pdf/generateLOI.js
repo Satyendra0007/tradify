@@ -3,6 +3,7 @@ import {
   addFooter,
   addParagraph,
   addSectionHeading,
+  addSignatureBlock,
   buildPdfFilename,
   createPdfDoc,
   formatCurrency,
@@ -26,6 +27,7 @@ export async function generateLOI({
   generatedOn,
   additionalDetails = [],
   source = {},
+  signatureDataUrl = null,
 }) {
   const filename = buildPdfFilename('LOI', dealName);
   const { doc, state } = createPdfDoc({
@@ -107,9 +109,12 @@ export async function generateLOI({
   addParagraph(doc, state, `Governing law: ${safeText(source.governingLaw, 'To be defined in the final contract.')}.`);
 
   addSectionHeading(doc, state, '8. Signature');
-  addParagraph(doc, state, 'Buyer: ___________________');
-  addParagraph(doc, state, 'Name:');
-  addParagraph(doc, state, 'Title:');
+  addSignatureBlock(doc, state, {
+    signerLabel: buyerName || 'Buyer',
+    companyName: buyerCompanyName || '',
+    date: formattedDate,
+    signatureDataUrl,
+  });
 
   addSectionHeading(doc, state, 'Disclaimer');
   addParagraph(doc, state, 'This document is a general template and does not constitute legal advice.');

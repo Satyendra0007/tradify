@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -15,9 +15,11 @@ import {
   ShieldAlert,
   Sparkles,
   Timer,
+  X,
 } from 'lucide-react';
 import { AppShell } from '../components/ui';
 import DealDocumentActions from '../components/deal-documents/DealDocumentActions';
+import SignaturePad from '../components/deal-documents/SignaturePad';
 import { useAuth } from '../hooks/useAuth';
 import { getCompanyById } from '../lib/companyService';
 import { sendMessage } from '../lib/dealService';
@@ -26,6 +28,8 @@ import { buildDocumentContext, uploadPdfToCloudinary } from '../utils/pdf';
 import { generateLOI } from '../utils/pdf/generateLOI';
 import { generateSPA } from '../utils/pdf/generateSPA';
 import { generateNDA } from '../utils/pdf/generateNDA';
+import { generatePO } from '../utils/pdf/generatePO';
+import { generatePI } from '../utils/pdf/generatePI';
 
 const CATEGORY_OPTIONS = [
   'Food & Agriculture',
@@ -314,6 +318,71 @@ export default function DealRequestPage() {
   const [documentLoadingKey, setDocumentLoadingKey] = useState('');
   const [documentStatus, setDocumentStatus] = useState('');
   const [documentError, setDocumentError] = useState('');
+  const [isLoiModalOpen, setIsLoiModalOpen] = useState(false);
+  const [loiForm, setLoiForm] = useState({
+    dealName: '',
+    quantity: '',
+    price: '',
+    incoterm: '',
+    paymentTerms: '',
+    validityDays: '30 days',
+    customNotes: '',
+  });
+  const loiSignatureRef = useRef(null);
+  const poSignatureRef = useRef(null);
+
+  const [isPoModalOpen, setIsPoModalOpen] = useState(false);
+  const [poForm, setPoForm] = useState({
+    dealName: '',
+    quantity: '',
+    price: '',
+    incoterm: '',
+    paymentTerms: '',
+    deliveryLocation: '',
+    deliveryTimeline: '',
+    customNotes: '',
+  });
+
+  const [isNdaModalOpen, setIsNdaModalOpen] = useState(false);
+  const [ndaForm, setNdaForm] = useState({
+    dealName: '',
+    confidentialityTermYears: '2',
+    confidentialitySurvivalYears: '3',
+    governingLaw: '',
+    customNotes: '',
+  });
+  const ndaSignatureRef = useRef(null);
+
+  const [isPiModalOpen, setIsPiModalOpen] = useState(false);
+  const [piForm, setPiForm] = useState({
+    dealName: '',
+    quantity: '',
+    price: '',
+    incoterm: '',
+    paymentTerms: '',
+    validityDays: '30 days',
+    deliveryLocation: '',
+    deliveryTimeline: '',
+    customNotes: '',
+  });
+  const piSignatureRef = useRef(null);
+
+  const [isSpaModalOpen, setIsSpaModalOpen] = useState(false);
+  const [spaForm, setSpaForm] = useState({
+    dealName: '',
+    quantity: '',
+    price: '',
+    incoterm: '',
+    paymentTerms: '',
+    portOfLoading: '',
+    portOfDischarge: '',
+    governingLaw: '',
+    exclusivityDays: '',
+    penaltyPercent: '',
+    commissionPercent: '',
+    customNotes: '',
+  });
+  const spaSignatureRef = useRef(null);
 
   const canCreate = user?.roles?.includes('buyer');
   const isSupplier = user?.roles?.includes('supplier');
@@ -405,9 +474,90 @@ export default function DealRequestPage() {
     setError('');
   };
 
-  const generateDocument = useCallback(async (documentType) => {
+  const generateDocument = useCallback(async (documentType, customLoiContext = null) => {
     if (!selectedRequest) {
       setDocumentError('Please select a deal request before generating a document.');
+      return;
+    }
+
+    // Buyer LOI: open the config modal first (unless already submitted via modal)
+    if (documentType === 'loi' && !isSupplier && !customLoiContext) {
+      setLoiForm({
+        dealName: selectedRequest?.productName || selectedRequest?.dealName || '',
+        quantity: selectedRequest?.quantity || '',
+        price: selectedRequest?.targetPrice || selectedRequest?.price || '',
+        incoterm: selectedRequest?.incoterm || '',
+        paymentTerms: selectedRequest?.paymentTerms || '',
+        validityDays: selectedRequest?.validityDays || '30 days',
+        customNotes: '',
+      });
+      setIsLoiModalOpen(true);
+      return;
+    }
+
+    // Buyer PO → open editable PO modal
+    if (documentType === 'po' && !isSupplier && !customLoiContext) {
+      setPoForm({
+        dealName: selectedRequest?.productName || selectedRequest?.dealName || '',
+        quantity: selectedRequest?.quantity || '',
+        price: selectedRequest?.targetPrice || selectedRequest?.price || '',
+        incoterm: selectedRequest?.incoterm || '',
+        paymentTerms: selectedRequest?.paymentTerms || '',
+        deliveryLocation: selectedRequest?.destinationCountry || '',
+        deliveryTimeline: selectedRequest?.deliveryTimeline || '',
+        customNotes: '',
+      });
+      setIsPoModalOpen(true);
+      return;
+    }
+
+    // NDA → editable modal (both roles)
+    if (documentType === 'nda' && !customLoiContext) {
+      setNdaForm({
+        dealName: selectedRequest?.productName || selectedRequest?.dealName || '',
+        confidentialityTermYears: '2',
+        confidentialitySurvivalYears: '3',
+        governingLaw: selectedRequest?.governingLaw || '',
+        customNotes: '',
+      });
+      setIsNdaModalOpen(true);
+      return;
+    }
+
+    // PI → editable modal (supplier)
+    if (documentType === 'pi' && !customLoiContext) {
+      setPiForm({
+        dealName: selectedRequest?.productName || selectedRequest?.dealName || '',
+        quantity: selectedRequest?.quantity || '',
+        price: selectedRequest?.targetPrice || selectedRequest?.price || '',
+        incoterm: selectedRequest?.incoterm || '',
+        paymentTerms: selectedRequest?.paymentTerms || '',
+        validityDays: '30 days',
+        deliveryLocation: selectedRequest?.destinationCountry || '',
+        deliveryTimeline: selectedRequest?.deliveryTimeline || '',
+        customNotes: '',
+      });
+      setIsPiModalOpen(true);
+      return;
+    }
+
+    // SPA → editable modal (supplier)
+    if (documentType === 'spa' && !customLoiContext) {
+      setSpaForm({
+        dealName: selectedRequest?.productName || selectedRequest?.dealName || '',
+        quantity: selectedRequest?.quantity || '',
+        price: selectedRequest?.targetPrice || selectedRequest?.price || '',
+        incoterm: selectedRequest?.incoterm || '',
+        paymentTerms: selectedRequest?.paymentTerms || '',
+        portOfLoading: selectedRequest?.portOfLoading || '',
+        portOfDischarge: selectedRequest?.portOfDischarge || selectedRequest?.destinationCountry || '',
+        governingLaw: selectedRequest?.governingLaw || '',
+        exclusivityDays: '',
+        penaltyPercent: '',
+        commissionPercent: '',
+        customNotes: '',
+      });
+      setIsSpaModalOpen(true);
       return;
     }
 
@@ -415,11 +565,15 @@ export default function DealRequestPage() {
       loi: generateLOI,
       spa: generateSPA,
       nda: generateNDA,
+      po: generatePO,
+      pi: generatePI,
     };
     const labels = {
       loi: 'LOI',
       spa: 'SPA',
       nda: 'NDA',
+      po: 'PO',
+      pi: 'PI',
     };
 
     const generator = generators[documentType];
@@ -435,13 +589,42 @@ export default function DealRequestPage() {
     setDocumentError('');
 
     try {
-      const context = buildDocumentContext({
+      let context = buildDocumentContext({
         user,
         company,
         request: selectedRequest,
         documentType,
         viewerRole: isSupplier ? 'supplier' : 'buyer',
       });
+
+      if (customLoiContext) {
+        const extraDetails = [
+          ...context.additionalDetails.filter(
+            (d) => !['Quantity', 'Target Price', 'Incoterm', 'Payment Terms'].includes(d.label)
+          ),
+          ...(customLoiContext.customNotes
+            ? [{ label: documentType === 'po' ? 'Additional PO Terms / Notes' : 'Additional Buyer Terms / Notes', value: customLoiContext.customNotes }]
+            : []),
+        ];
+        context = {
+          ...context,
+          dealName: customLoiContext.dealName,
+          quantity: customLoiContext.quantity,
+          price: customLoiContext.price,
+          additionalDetails: extraDetails,
+          source: {
+            ...context.source,
+            validityDays: customLoiContext.validityDays,
+            paymentTerms: customLoiContext.paymentTerms,
+            incoterm: customLoiContext.incoterm,
+            deliveryLocation: customLoiContext.deliveryLocation,
+            deliveryTimeline: customLoiContext.deliveryTimeline,
+          },
+          // Pass e-signature data URL into context for all document types
+          ...(customLoiContext.signatureDataUrl ? { signatureDataUrl: customLoiContext.signatureDataUrl } : {}),
+          viewerRole: isSupplier ? 'supplier' : 'buyer',
+        };
+      }
 
       const result = await generator(context);
 
@@ -522,6 +705,7 @@ export default function DealRequestPage() {
                 onGenerate={generateDocument}
                 statusMessage={companyLoading ? 'Loading company details for document fields…' : documentStatus}
                 errorMessage={documentError}
+                viewerRole="supplier"
               />
             </div>
           ) : incomingRequests.length > 0 ? (
@@ -595,6 +779,397 @@ export default function DealRequestPage() {
     }
   };
 
+  const renderModals = () => {
+    return (
+      <>
+        {isLoiModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="w-full max-w-lg rounded-[28px] border border-slate-200 bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-lg font-black tracking-tight text-[#143a6a]">Customize Letter of Intent (LOI)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">As a Buyer, verify or adjust the commercial terms before submitting.</p>
+                </div>
+                <button type="button" onClick={() => setIsLoiModalOpen(false)} className="text-slate-400 hover:text-slate-600 rounded-full p-1 hover:bg-slate-100 transition">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const canvas = loiSignatureRef.current;
+                  const signatureDataUrl = canvas ? canvas.toDataURL('image/png') : null;
+                  setIsLoiModalOpen(false);
+                  await generateDocument('loi', { ...loiForm, signatureDataUrl });
+                }}
+                className="mt-4 space-y-4"
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Deal / Product Name</label>
+                    <input type="text" required value={loiForm.dealName} onChange={(e) => setLoiForm({ ...loiForm, dealName: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Quantity</label>
+                    <input type="text" required value={loiForm.quantity} onChange={(e) => setLoiForm({ ...loiForm, quantity: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Target Price (USD)</label>
+                    <input type="number" required value={loiForm.price} onChange={(e) => setLoiForm({ ...loiForm, price: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Incoterms</label>
+                    <select value={loiForm.incoterm} onChange={(e) => setLoiForm({ ...loiForm, incoterm: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition">
+                      <option value="">Select incoterm</option>
+                      {['FOB','CIF','EXW','FCA','CFR','CIP','DAT','DAP','DDP','FAS','CPT'].map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Payment Terms</label>
+                    <input type="text" required value={loiForm.paymentTerms} onChange={(e) => setLoiForm({ ...loiForm, paymentTerms: e.target.value })} placeholder="e.g. SBLC / LC / TT" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">LOI Validity</label>
+                    <input type="text" required value={loiForm.validityDays} onChange={(e) => setLoiForm({ ...loiForm, validityDays: e.target.value })} placeholder="e.g. 30 days" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Additional Terms / Notes</label>
+                  <textarea value={loiForm.customNotes} onChange={(e) => setLoiForm({ ...loiForm, customNotes: e.target.value })} placeholder="Put any extra conditions, comments, or customized specs here..." rows={4} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition resize-none" />
+                </div>
+                {/* E-Signature */}
+                <div className="rounded-[18px] border border-slate-100 bg-[#f8fbff] p-3">
+                  <SignaturePad canvasRef={loiSignatureRef} />
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button type="button" onClick={() => setIsLoiModalOpen(false)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">Cancel</button>
+                  <button type="submit" className="rounded-xl bg-gradient-to-r from-[#173b67] to-[#245c9d] px-4 py-2 text-xs font-bold text-white shadow-md hover:-translate-y-0.5 transition">Send &amp; Submit LOI</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {isPoModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="w-full max-w-lg rounded-[28px] border border-slate-200 bg-white p-6 shadow-2xl transition-all scale-100 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-lg font-black tracking-tight text-[#143a6a]">Configure Purchase Order (PO)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Review and adjust your purchase order details before generating.</p>
+                </div>
+                <button type="button" onClick={() => setIsPoModalOpen(false)} className="text-slate-400 hover:text-slate-600 rounded-full p-1 hover:bg-slate-100 transition">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const canvas = poSignatureRef.current;
+                  const signatureDataUrl = canvas ? canvas.toDataURL('image/png') : null;
+                  setIsPoModalOpen(false);
+                  await generateDocument('po', { ...poForm, signatureDataUrl });
+                }}
+                className="mt-4 space-y-4"
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Deal / Product Name</label>
+                    <input type="text" required value={poForm.dealName} onChange={(e) => setPoForm({ ...poForm, dealName: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Quantity</label>
+                    <input type="text" required value={poForm.quantity} onChange={(e) => setPoForm({ ...poForm, quantity: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Unit Price (USD)</label>
+                    <input type="number" required value={poForm.price} onChange={(e) => setPoForm({ ...poForm, price: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Incoterms</label>
+                    <select value={poForm.incoterm} onChange={(e) => setPoForm({ ...poForm, incoterm: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition">
+                      <option value="">Select incoterm</option>
+                      {['FOB', 'CIF', 'EXW', 'FCA', 'CFR', 'CIP', 'DAT', 'DAP', 'DDP', 'FAS', 'CPT'].map((term) => (
+                        <option key={term} value={term}>{term}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Payment Terms</label>
+                    <input type="text" required value={poForm.paymentTerms} onChange={(e) => setPoForm({ ...poForm, paymentTerms: e.target.value })} placeholder="e.g. LC / SBLC / TT" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Delivery Location</label>
+                    <input type="text" value={poForm.deliveryLocation} onChange={(e) => setPoForm({ ...poForm, deliveryLocation: e.target.value })} placeholder="e.g. Dubai Port, UAE" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Delivery Timeline</label>
+                  <input type="text" value={poForm.deliveryTimeline} onChange={(e) => setPoForm({ ...poForm, deliveryTimeline: e.target.value })} placeholder="e.g. 14-21 days after LC confirmation" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Additional Terms / Notes</label>
+                  <textarea value={poForm.customNotes} onChange={(e) => setPoForm({ ...poForm, customNotes: e.target.value })} placeholder="Packing specs, quality standards, compliance requirements..." rows={3} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition resize-none" />
+                </div>
+                {/* E-Signature */}
+                <div className="rounded-[18px] border border-slate-100 bg-[#f8fbff] p-3">
+                  <SignaturePad canvasRef={poSignatureRef} />
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button type="button" onClick={() => setIsPoModalOpen(false)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">Cancel</button>
+                  <button type="submit" className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:-translate-y-0.5 transition">Generate &amp; Send PO</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* NDA Editable Modal */}
+        {isNdaModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="w-full max-w-lg rounded-[28px] border border-slate-200 bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-lg font-black tracking-tight text-[#143a6a]">Configure Non-Disclosure Agreement (NDA)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Set confidentiality terms and sign before generating.</p>
+                </div>
+                <button type="button" onClick={() => setIsNdaModalOpen(false)} className="text-slate-400 hover:text-slate-600 rounded-full p-1 hover:bg-slate-100 transition">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const canvas = ndaSignatureRef.current;
+                  const signatureDataUrl = canvas ? canvas.toDataURL('image/png') : null;
+                  setIsNdaModalOpen(false);
+                  await generateDocument('nda', { ...ndaForm, signatureDataUrl });
+                }}
+                className="mt-4 space-y-4"
+              >
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Deal / Product Name</label>
+                  <input type="text" required value={ndaForm.dealName} onChange={(e) => setNdaForm({ ...ndaForm, dealName: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Confidentiality Term (Years)</label>
+                    <input type="number" min="1" max="10" required value={ndaForm.confidentialityTermYears} onChange={(e) => setNdaForm({ ...ndaForm, confidentialityTermYears: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Survival Period (Years)</label>
+                    <input type="number" min="1" max="10" required value={ndaForm.confidentialitySurvivalYears} onChange={(e) => setNdaForm({ ...ndaForm, confidentialitySurvivalYears: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Governing Law / Jurisdiction</label>
+                  <input type="text" value={ndaForm.governingLaw} onChange={(e) => setNdaForm({ ...ndaForm, governingLaw: e.target.value })} placeholder="e.g. Laws of UAE / England" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Additional Notes</label>
+                  <textarea value={ndaForm.customNotes} onChange={(e) => setNdaForm({ ...ndaForm, customNotes: e.target.value })} placeholder="Any extra provisions or party-specific conditions..." rows={3} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition resize-none" />
+                </div>
+                <div className="rounded-[18px] border border-slate-100 bg-[#f8fbff] p-3">
+                  <SignaturePad canvasRef={ndaSignatureRef} />
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button type="button" onClick={() => setIsNdaModalOpen(false)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">Cancel</button>
+                  <button type="submit" className="rounded-xl bg-gradient-to-r from-emerald-700 to-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:-translate-y-0.5 transition">Generate &amp; Send NDA</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* PI Editable Modal */}
+        {isPiModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="w-full max-w-lg rounded-[28px] border border-slate-200 bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-lg font-black tracking-tight text-[#143a6a]">Configure Proforma Invoice (PI)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Specify commercial terms and sign before generating.</p>
+                </div>
+                <button type="button" onClick={() => setIsPiModalOpen(false)} className="text-slate-400 hover:text-slate-600 rounded-full p-1 hover:bg-slate-100 transition">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const canvas = piSignatureRef.current;
+                  const signatureDataUrl = canvas ? canvas.toDataURL('image/png') : null;
+                  setIsPiModalOpen(false);
+                  await generateDocument('pi', { ...piForm, signatureDataUrl });
+                }}
+                className="mt-4 space-y-4"
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Deal / Product Name</label>
+                    <input type="text" required value={piForm.dealName} onChange={(e) => setPiForm({ ...piForm, dealName: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Quantity</label>
+                    <input type="text" required value={piForm.quantity} onChange={(e) => setPiForm({ ...piForm, quantity: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Unit Price (USD)</label>
+                    <input type="number" required value={piForm.price} onChange={(e) => setPiForm({ ...piForm, price: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Incoterms</label>
+                    <select value={piForm.incoterm} onChange={(e) => setPiForm({ ...piForm, incoterm: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition">
+                      <option value="">Select incoterm</option>
+                      {['FOB','CIF','EXW','FCA','CFR','CIP','DAT','DAP','DDP','FAS','CPT'].map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Payment Terms</label>
+                    <input type="text" required value={piForm.paymentTerms} onChange={(e) => setPiForm({ ...piForm, paymentTerms: e.target.value })} placeholder="e.g. LC / SBLC / TT" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">PI Validity</label>
+                    <input type="text" required value={piForm.validityDays} onChange={(e) => setPiForm({ ...piForm, validityDays: e.target.value })} placeholder="e.g. 30 days" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Delivery Location</label>
+                    <input type="text" value={piForm.deliveryLocation} onChange={(e) => setPiForm({ ...piForm, deliveryLocation: e.target.value })} placeholder="e.g. Dubai Port, UAE" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Delivery Timeline</label>
+                    <input type="text" value={piForm.deliveryTimeline} onChange={(e) => setPiForm({ ...piForm, deliveryTimeline: e.target.value })} placeholder="e.g. 21 days after payment" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Additional Terms / Notes</label>
+                  <textarea value={piForm.customNotes} onChange={(e) => setPiForm({ ...piForm, customNotes: e.target.value })} placeholder="Inspection requirements, packing specs..." rows={3} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition resize-none" />
+                </div>
+                <div className="rounded-[18px] border border-slate-100 bg-[#f8fbff] p-3">
+                  <SignaturePad canvasRef={piSignatureRef} />
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button type="button" onClick={() => setIsPiModalOpen(false)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">Cancel</button>
+                  <button type="submit" className="rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:-translate-y-0.5 transition">Generate &amp; Send PI</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* SPA Editable Modal */}
+        {isSpaModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="w-full max-w-lg rounded-[28px] border border-slate-200 bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-lg font-black tracking-tight text-[#143a6a]">Configure Sale &amp; Purchase Agreement (SPA)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Define commercial terms, clauses, and sign before generating.</p>
+                </div>
+                <button type="button" onClick={() => setIsSpaModalOpen(false)} className="text-slate-400 hover:text-slate-600 rounded-full p-1 hover:bg-slate-100 transition">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const canvas = spaSignatureRef.current;
+                  const signatureDataUrl = canvas ? canvas.toDataURL('image/png') : null;
+                  setIsSpaModalOpen(false);
+                  await generateDocument('spa', { ...spaForm, signatureDataUrl });
+                }}
+                className="mt-4 space-y-4"
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Deal / Product Name</label>
+                    <input type="text" required value={spaForm.dealName} onChange={(e) => setSpaForm({ ...spaForm, dealName: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Quantity</label>
+                    <input type="text" required value={spaForm.quantity} onChange={(e) => setSpaForm({ ...spaForm, quantity: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Unit Price (USD)</label>
+                    <input type="number" required value={spaForm.price} onChange={(e) => setSpaForm({ ...spaForm, price: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Incoterms</label>
+                    <select value={spaForm.incoterm} onChange={(e) => setSpaForm({ ...spaForm, incoterm: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition">
+                      <option value="">Select incoterm</option>
+                      {['FOB','CIF','EXW','FCA','CFR','CIP','DAT','DAP','DDP','FAS','CPT'].map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Payment Terms</label>
+                    <input type="text" required value={spaForm.paymentTerms} onChange={(e) => setSpaForm({ ...spaForm, paymentTerms: e.target.value })} placeholder="e.g. LC / SBLC / TT" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Governing Law</label>
+                    <input type="text" value={spaForm.governingLaw} onChange={(e) => setSpaForm({ ...spaForm, governingLaw: e.target.value })} placeholder="e.g. Laws of UAE" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Port of Loading</label>
+                    <input type="text" value={spaForm.portOfLoading} onChange={(e) => setSpaForm({ ...spaForm, portOfLoading: e.target.value })} placeholder="e.g. Shanghai Port" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Port of Discharge</label>
+                    <input type="text" value={spaForm.portOfDischarge} onChange={(e) => setSpaForm({ ...spaForm, portOfDischarge: e.target.value })} placeholder="e.g. Dubai Port" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Exclusivity (Days)</label>
+                    <input type="text" value={spaForm.exclusivityDays} onChange={(e) => setSpaForm({ ...spaForm, exclusivityDays: e.target.value })} placeholder="e.g. 30 days" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Penalty %</label>
+                    <input type="text" value={spaForm.penaltyPercent} onChange={(e) => setSpaForm({ ...spaForm, penaltyPercent: e.target.value })} placeholder="e.g. 2%" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Commission %</label>
+                    <input type="text" value={spaForm.commissionPercent} onChange={(e) => setSpaForm({ ...spaForm, commissionPercent: e.target.value })} placeholder="e.g. 1.5%" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Additional Terms / Notes</label>
+                  <textarea value={spaForm.customNotes} onChange={(e) => setSpaForm({ ...spaForm, customNotes: e.target.value })} placeholder="Inspection, arbitration body, force majeure details..." rows={3} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#245c9d]/20 transition resize-none" />
+                </div>
+                <div className="rounded-[18px] border border-slate-100 bg-[#f8fbff] p-3">
+                  <SignaturePad canvasRef={spaSignatureRef} />
+                </div>
+                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button type="button" onClick={() => setIsSpaModalOpen(false)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition">Cancel</button>
+                  <button type="submit" className="rounded-xl bg-gradient-to-r from-slate-900 to-slate-700 px-4 py-2 text-xs font-bold text-white shadow-md hover:-translate-y-0.5 transition">Generate &amp; Send SPA</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  };
+
   if (submitted) {
     return (
       <AppShell title="Deal Request Submitted" subtitle="">
@@ -649,9 +1224,12 @@ export default function DealRequestPage() {
               onGenerate={generateDocument}
               statusMessage={companyLoading ? 'Loading company details for document fields…' : documentStatus}
               errorMessage={documentError}
+              viewerRole="buyer"
             />
           )}
         </div>
+
+        {renderModals()}
       </AppShell>
     );
   }
@@ -686,6 +1264,7 @@ export default function DealRequestPage() {
             onGenerate={generateDocument}
             statusMessage={companyLoading ? 'Loading company details for document fields…' : documentStatus}
             errorMessage={documentError}
+            viewerRole="buyer"
           />
         </div>
       )}
@@ -894,11 +1473,14 @@ export default function DealRequestPage() {
                 onGenerate={generateDocument}
                 statusMessage={companyLoading ? 'Loading company details for document fields…' : documentStatus}
                 errorMessage={documentError}
+                viewerRole="buyer"
               />
             </div>
           )}
         </div>
       )}
+
+      {renderModals()}
     </AppShell>
   );
 }

@@ -3,6 +3,7 @@ import {
   addFooter,
   addParagraph,
   addSectionHeading,
+  addSignatureBlock,
   buildPdfFilename,
   createPdfDoc,
   formatDate,
@@ -24,6 +25,8 @@ export async function generateNDA({
   generatedOn,
   additionalDetails = [],
   source = {},
+  signatureDataUrl = null,
+  viewerRole = 'buyer',
 }) {
   const filename = buildPdfFilename('NDA', dealName);
   const { doc, state } = createPdfDoc({
@@ -91,12 +94,15 @@ export async function generateNDA({
   addParagraph(doc, state, 'This Agreement does not create any partnership or obligation to proceed with a transaction.');
 
   addSectionHeading(doc, state, '9. Signatures');
-  addParagraph(doc, state, 'Party A: ___________________');
-  addParagraph(doc, state, 'Name:');
-  addParagraph(doc, state, 'Title:');
-  addParagraph(doc, state, 'Party B: ___________________');
-  addParagraph(doc, state, 'Name:');
-  addParagraph(doc, state, 'Title:');
+  const isSupplierSigner = viewerRole === 'supplier';
+  const signerLabel = isSupplierSigner ? (supplierName || 'Supplier') : (buyerName || 'Buyer');
+  const signerCompany = isSupplierSigner ? (supplierCompanyName || '') : (buyerCompanyName || '');
+  addSignatureBlock(doc, state, {
+    signerLabel,
+    companyName: signerCompany,
+    date: formattedDate,
+    signatureDataUrl,
+  });
 
   addSectionHeading(doc, state, 'Disclaimer');
   addParagraph(doc, state, 'This document is a general template and does not constitute legal advice. Users are advised to seek professional legal review before use.');
