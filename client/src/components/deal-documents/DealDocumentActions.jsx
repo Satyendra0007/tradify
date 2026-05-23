@@ -1,20 +1,27 @@
 import React from 'react';
 import { FileText, Loader2, MessageSquare, ShieldCheck } from 'lucide-react';
 
-const DOCUMENT_ACTIONS = [
-  { key: 'loi', label: 'Generate LOI', tone: 'from-[#173b67] to-[#245c9d]' },
-  { key: 'spa', label: 'Generate SPA', tone: 'from-slate-900 to-slate-700' },
-  { key: 'nda', label: 'Generate NDA', tone: 'from-emerald-700 to-emerald-600' },
-];
-
 export default function DealDocumentActions({
   request,
   loadingKey,
   onGenerate,
   statusMessage = '',
   errorMessage = '',
+  viewerRole = 'buyer',
 }) {
   const hasLiveChat = Boolean(request?.dealId);
+
+  const actions = viewerRole === 'supplier'
+    ? [
+        { key: 'spa', label: 'Generate SPA', tone: 'from-slate-900 to-slate-700' },
+        { key: 'nda', label: 'Generate NDA', tone: 'from-emerald-700 to-emerald-600' },
+        { key: 'pi', label: 'Generate PI', tone: 'from-amber-600 to-orange-600' },
+      ]
+    : [
+        { key: 'loi', label: 'Generate LOI', tone: 'from-[#173b67] to-[#245c9d]' },
+        { key: 'po', label: 'Generate PO', tone: 'from-blue-600 to-indigo-600' },
+        { key: 'nda', label: 'Generate NDA', tone: 'from-emerald-700 to-emerald-600' },
+      ];
 
   return (
     <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-[0_18px_50px_rgba(15,23,42,0.06)]">
@@ -23,7 +30,7 @@ export default function DealDocumentActions({
           <p className="text-[11px] font-black uppercase tracking-[0.22em] text-slate-500">Document actions</p>
           <h3 className="mt-1 text-[1.05rem] font-black tracking-tight text-[#143a6a]">Generate trade documents</h3>
           <p className="mt-1 text-sm leading-6 text-slate-500">
-            Create a downloadable PDF for LOI, SPA, or NDA. When a live deal exists, the PDF is also attached in chat.
+            Create a downloadable PDF for {viewerRole === 'supplier' ? 'SPA, NDA, or PI' : 'LOI, PO, or NDA'}. When a live deal exists, the PDF is also attached in chat.
           </p>
         </div>
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#edf5ff] text-[#245c9d]">
@@ -32,7 +39,7 @@ export default function DealDocumentActions({
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        {DOCUMENT_ACTIONS.map((action) => (
+        {actions.map((action) => (
           <button
             key={action.key}
             type="button"
@@ -45,6 +52,7 @@ export default function DealDocumentActions({
           </button>
         ))}
       </div>
+
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <div className="rounded-[20px] bg-slate-50 px-4 py-3">
