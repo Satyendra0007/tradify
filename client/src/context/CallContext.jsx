@@ -1,0 +1,426 @@
+/**
+ * CallContext.jsx
+ *
+ * Global context managing all WebRTC peer connection logic + call state.
+ * Provides methods for initiating, accepting, rejecting, and ending calls.
+ *
+ * KEY DESIGN: All socket event handlers are registered ONCE (when socket
+ * connects) and never torn down mid-call. Volatile state (callState,
+ * incomingCall, etc.) is read through stable refs so handlers always see
+ * the latest value without needing to be re-registered.
+ *
+ * Call states:
+ *   idle        → no active call
+ *   ringing     → incoming call received, awaiting user action
+ *   calling     → outbound call sent, waiting for answer
+ *   connecting  → offer/answer exchanged, ICE negotiating
+ *   active      → call established, media flowing
+ *   ended       → call finished (clears automatically after 2s)
+ *   rejected    → callee rejected (clears automatically after 2s)
+ */
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { useSocket } from './SocketContext';
+
+const ICE_CONFIG = {
+  iceTransportPolicy: "all",
+  iceServers: [
+    { 
+      urls: [
+        'stun:stun.l.google.com:19302',
+        'stun:stun1.l.google.com:19302'
+      ] 
+    },
+    // Metered.ca TURN server fallback
+    ...(import.meta.env.VITE_METERED_TURN_USERNAME && import.meta.env.VITE_METERED_TURN_CREDENTIAL ? [{
+      urls: [
+        "turn:global.relay.metered.ca:80",
+        "turn:global.relay.metered.ca:80?transport=tcp",
+        "turn:global.relay.metered.ca:443",
+        "turns:global.relay.metered.ca:443?transport=tcp"
+      ],
+      username: import.meta.env.VITE_METERED_TURN_USERNAME,
+      credential: import.meta.env.VITE_METERED_TURN_CREDENTIAL
+    }] : [])
+  ],
+};
+
+// ─── Context ──────────────────────────────────────────────────────────────────
+// eslint-disable-next-line react-refresh/only-export-components
+export const CallContext = createContext(null);
+
+// ─── Provider ─────────────────────────────────────────────────────────────────
+export function CallProvider({ children }) {
+  const { socket } = useSocket();
+
+  // ── Reactive state (drives UI) ─────────────────────────────────────────────
+  const [callState,    setCallState]    = useState('idle');
+  const [callType,     setCallType]     = useState('audio');
+  const [callId,       setCallId]       = useState(null);
+  const [callerId,     setCallerId]     = useState(null);
+  const [calleeId,     setCalleeId]     = useState(null);
+  const [dealId,       setDealId]       = useState(null);
+  const [incomingCall, setIncomingCall] = useState(null);
+  const [localStream,  setLocalStream]  = useState(null);
+  const [remoteStream, setRemoteStream] = useState(null);
+  const [isMuted,      setIsMuted]      = useState(false);
+  const [isCameraOff,  setIsCameraOff]  = useState(false);
+
+  // ── Stable refs — socket handlers always read the latest value ─────────────
+  // This is the key fix: refs let us read current state inside socket handlers
+  // that are registered only ONCE, without putting state in the effect deps.
+  const callStateRef    = useRef('idle');
+  const callIdRef       = useRef(null);
+  const calleeIdRef     = useRef(null);
+  const callerIdRef     = useRef(null);
+  const callTypeRef     = useRef('audio');
+  const incomingCallRef = useRef(null);
+
+  // Keep refs in sync with state
+  useEffect(() => { callStateRef.current    = callState;    }, [callState]);
+  useEffect(() => { callIdRef.current       = callId;       }, [callId]);
+  useEffect(() => { calleeIdRef.current     = calleeId;     }, [calleeId]);
+  useEffect(() => { callerIdRef.current     = callerId;     }, [callerId]);
+  useEffect(() => { callTypeRef.current     = callType;     }, [callType]);
+  useEffect(() => { incomingCallRef.current = incomingCall; }, [incomingCall]);
+
+  // ── WebRTC refs ────────────────────────────────────────────────────────────
+  const peerRef           = useRef(null);
+  const localStreamRef    = useRef(null);
+  const pendingCandidates = useRef([]);
+
+  // ─── Cleanup helper ─────────────────────────────────────────────────────────
+  const cleanup = useCallback(() => {
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    if (peerRef.current) {
+      peerRef.current.onicecandidate             = null;
+      peerRef.current.ontrack                    = null;
+      peerRef.current.oniceconnectionstatechange = null;
+      peerRef.current.close();
+      peerRef.current = null;
+    }
+    pendingCandidates.current = [];
+    setLocalStream(null);
+    setRemoteStream(null);
+    setIsMuted(false);
+    setIsCameraOff(false);
+    setCallId(null);
+    setCallerId(null);
+    setCalleeId(null);
+    setDealId(null);
+    setIncomingCall(null);
+  }, []);
+
+  const resetToIdle = useCallback(() => {
+    cleanup();
+    setCallState('idle');
+  }, [cleanup]);
+
+  // ─── Get user media ──────────────────────────────────────────────────────────
+  const getMedia = useCallback(async (type) => {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: type === 'video',
+    });
+    localStreamRef.current = stream;
+    setLocalStream(stream);
+    return stream;
+  }, []);
+
+  // ─── Flush pending ICE candidates ────────────────────────────────────────────
+  const flushPendingCandidates = useCallback(async () => {
+    if (!peerRef.current) return;
+    for (const c of pendingCandidates.current) {
+      try {
+        await peerRef.current.addIceCandidate(new RTCIceCandidate(c));
+      } catch (e) {
+        console.warn('[ICE] Failed to add queued candidate', e);
+      }
+    }
+    pendingCandidates.current = [];
+  }, []);
+
+  // ─── RTCPeerConnection factory ───────────────────────────────────────────────
+  const createPeer = useCallback((remoteUserId, activeCallId, type) => {
+    const pc = new RTCPeerConnection(ICE_CONFIG);
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate && socket && remoteUserId) {
+        socket.emit('call:ice_candidate', {
+          callId: activeCallId,
+          targetUserId: remoteUserId,
+          candidate,
+        });
+      }
+    };
+
+    pc.ontrack = ({ streams }) => {
+      if (streams?.[0]) {
+        setRemoteStream(streams[0]);
+        setCallState('active');
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (['disconnected', 'failed', 'closed'].includes(pc.iceConnectionState)) {
+        resetToIdle();
+      }
+    };
+
+    return pc;
+  }, [socket, resetToIdle]);
+
+  // ─── PUBLIC: initiateCall ────────────────────────────────────────────────────
+  const initiateCall = useCallback(async (targetCalleeId, targetDealId, type = 'audio') => {
+    if (!socket) {
+      console.warn('[CallContext] Cannot initiate: socket is null');
+      return;
+    }
+    if (callStateRef.current !== 'idle') {
+      console.warn(`[CallContext] Cannot initiate: call state is currently ${callStateRef.current}`);
+      return;
+    }
+
+    console.log(`[CallContext] Initiating ${type} call to ${targetCalleeId} for deal ${targetDealId}`);
+
+    setCallType(type);
+    setCalleeId(targetCalleeId);
+    setDealId(targetDealId);
+    setCallState('calling');
+
+    socket.emit('call:initiate', {
+      calleeId: targetCalleeId,
+      dealId: targetDealId,
+      callType: type,
+    });
+  }, [socket]);
+
+  // ─── PUBLIC: acceptCall ──────────────────────────────────────────────────────
+  const acceptCall = useCallback(async () => {
+    const ic = incomingCallRef.current;
+    if (!socket || !ic) return;
+
+    const { callId: activeCallId, callerId: activeCallerId, callType: activeCallType } = ic;
+
+    setCallState('connecting');
+    setCallId(activeCallId);
+    setCallerId(activeCallerId);
+    setCallType(activeCallType);
+    setIncomingCall(null);
+
+    socket.emit('call:accept', {
+      callId: activeCallId,
+      callerId: activeCallerId,
+    });
+  }, [socket]);
+
+  // ─── PUBLIC: rejectCall ──────────────────────────────────────────────────────
+  const rejectCall = useCallback(() => {
+    const ic = incomingCallRef.current;
+    if (!socket || !ic) return;
+
+    socket.emit('call:reject', {
+      callId: ic.callId,
+      callerId: ic.callerId,
+    });
+    setIncomingCall(null);
+    setCallState('idle');
+  }, [socket]);
+
+  // ─── PUBLIC: endCall ─────────────────────────────────────────────────────────
+  const endCall = useCallback(() => {
+    if (!socket) return;
+    const targetId = calleeIdRef.current || callerIdRef.current;
+    if (targetId && callIdRef.current) {
+      socket.emit('call:end', { callId: callIdRef.current, targetUserId: targetId });
+    }
+    cleanup();
+    setCallState('ended');
+    setTimeout(() => setCallState('idle'), 2000);
+  }, [socket, cleanup]);
+
+  // ─── PUBLIC: toggleMute ──────────────────────────────────────────────────────
+  const toggleMute = useCallback(() => {
+    if (!localStreamRef.current) return;
+    localStreamRef.current.getAudioTracks().forEach((t) => { t.enabled = !t.enabled; });
+    setIsMuted((prev) => !prev);
+  }, []);
+
+  // ─── PUBLIC: toggleCamera ────────────────────────────────────────────────────
+  const toggleCamera = useCallback(() => {
+    if (!localStreamRef.current) return;
+    localStreamRef.current.getVideoTracks().forEach((t) => { t.enabled = !t.enabled; });
+    setIsCameraOff((prev) => !prev);
+  }, []);
+
+  // ─── Socket event listeners ──────────────────────────────────────────────────
+  // CRITICAL: This effect depends ONLY on `socket`. It must never re-run due to
+  // call state changes. All dynamic values are read through stable refs.
+  useEffect(() => {
+    if (!socket) return;
+
+    // ── call:incoming ──────────────────────────────────────────────────────────
+    const onIncoming = (data) => {
+      if (callStateRef.current !== 'idle') {
+        socket.emit('call:reject', { callId: data.callId, callerId: data.callerId });
+        return;
+      }
+      setIncomingCall(data);
+      setCallState('ringing');
+    };
+
+    // ── call:ringing (caller feedback) ────────────────────────────────────────
+    const onRinging = ({ callId: ringingCallId }) => {
+      setCallId(ringingCallId);
+    };
+
+    // ── call:accepted — caller creates offer ───────────────────────────────────
+    const onAccepted = async ({ callId: acceptedCallId, calleeId: remoteCalleeId }) => {
+      try {
+        setCallId(acceptedCallId);
+        setCallState('connecting');
+
+        const type   = callTypeRef.current;
+        const stream = await getMedia(type);
+        const pc     = createPeer(remoteCalleeId, acceptedCallId, type);
+        peerRef.current = pc;
+
+        stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        socket.emit('call:offer', {
+          callId:   acceptedCallId,
+          calleeId: remoteCalleeId,
+          offer,
+        });
+      } catch (err) {
+        console.error('[onAccepted]', err);
+        resetToIdle();
+      }
+    };
+
+    // ── call:offer — callee creates answer ─────────────────────────────────────
+    const onOffer = async ({ callId: offeredCallId, offer, callerId: remoteCallerId }) => {
+      try {
+        const type   = incomingCallRef.current?.callType || callTypeRef.current;
+        const stream = await getMedia(type);
+        const pc     = createPeer(remoteCallerId, offeredCallId, type);
+        peerRef.current = pc;
+
+        stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+
+        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        await flushPendingCandidates();
+
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+
+        socket.emit('call:answer', {
+          callId:   offeredCallId,
+          callerId: remoteCallerId,
+          answer,
+        });
+      } catch (err) {
+        console.error('[onOffer]', err);
+        resetToIdle();
+      }
+    };
+
+    // ── call:answer — caller sets remote description ───────────────────────────
+    const onAnswer = async ({ answer }) => {
+      try {
+        if (!peerRef.current) return;
+        await peerRef.current.setRemoteDescription(new RTCSessionDescription(answer));
+        await flushPendingCandidates();
+      } catch (err) {
+        console.error('[onAnswer]', err);
+      }
+    };
+
+    // ── call:ice_candidate ─────────────────────────────────────────────────────
+    const onIceCandidate = async ({ candidate }) => {
+      try {
+        if (!peerRef.current || !candidate) return;
+        if (peerRef.current.remoteDescription) {
+          await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+        } else {
+          pendingCandidates.current.push(candidate);
+        }
+      } catch (err) {
+        console.warn('[onIceCandidate]', err);
+      }
+    };
+
+    // ── call:rejected ──────────────────────────────────────────────────────────
+    const onRejected = () => {
+      cleanup();
+      setCallState('rejected');
+      setTimeout(() => setCallState('idle'), 2500);
+    };
+
+    // ── call:ended ─────────────────────────────────────────────────────────────
+    const onEnded = () => {
+      cleanup();
+      setCallState('ended');
+      setTimeout(() => setCallState('idle'), 2000);
+    };
+
+    // ── call:error ─────────────────────────────────────────────────────────────
+    const onError = ({ message }) => {
+      console.error('[call:error]', message);
+      resetToIdle();
+    };
+
+    socket.on('call:incoming',      onIncoming);
+    socket.on('call:ringing',       onRinging);
+    socket.on('call:accepted',      onAccepted);
+    socket.on('call:offer',         onOffer);
+    socket.on('call:answer',        onAnswer);
+    socket.on('call:ice_candidate', onIceCandidate);
+    socket.on('call:rejected',      onRejected);
+    socket.on('call:ended',         onEnded);
+    socket.on('call:error',         onError);
+
+    return () => {
+      socket.off('call:incoming',      onIncoming);
+      socket.off('call:ringing',       onRinging);
+      socket.off('call:accepted',      onAccepted);
+      socket.off('call:offer',         onOffer);
+      socket.off('call:answer',        onAnswer);
+      socket.off('call:ice_candidate', onIceCandidate);
+      socket.off('call:rejected',      onRejected);
+      socket.off('call:ended',         onEnded);
+      socket.off('call:error',         onError);
+    };
+  // ⚠️ INTENTIONALLY only socket — never put callState/incomingCall here!
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [socket]);
+
+  // ─── Context value ───────────────────────────────────────────────────────────
+  const value = {
+    callState, callType, callId, callerId, calleeId, dealId,
+    incomingCall, localStream, remoteStream, isMuted, isCameraOff,
+    initiateCall, acceptCall, rejectCall, endCall, toggleMute, toggleCamera,
+  };
+
+  return (
+    <CallContext.Provider value={value}>
+      {children}
+    </CallContext.Provider>
+  );
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const useCall = () => useContext(CallContext);

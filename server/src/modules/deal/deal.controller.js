@@ -20,17 +20,23 @@ const enrichDeals = async (deals) => {
   const buyerUserIds = [...new Set(list.map((deal) => deal?.buyerUserId?.toString()).filter(Boolean))];
   const supplierUserIds = [...new Set(list.map((deal) => deal?.supplierUserId?.toString()).filter(Boolean))];
 
-  const [buyerCompanies, supplierCompanies, buyerUsers, supplierUsers] = await Promise.all([
+  const [buyerCompanies, supplierCompanies, buyerUsers, supplierUsers, fallbackUsers] = await Promise.all([
     buyerCompanyIds.length ? Company.find({ _id: { $in: buyerCompanyIds } }).select('name country city description industry companyType yearEstablished numberOfEmployees website mainProducts exportMarkets').lean() : Promise.resolve([]),
     supplierCompanyIds.length ? Company.find({ _id: { $in: supplierCompanyIds } }).select('name country city description industry companyType yearEstablished numberOfEmployees website mainProducts exportMarkets').lean() : Promise.resolve([]),
     buyerUserIds.length ? User.find({ _id: { $in: buyerUserIds } }).select('firstName lastName email').lean() : Promise.resolve([]),
     supplierUserIds.length ? User.find({ _id: { $in: supplierUserIds } }).select('firstName lastName email').lean() : Promise.resolve([]),
+    User.aggregate([
+      { $match: { companyId: { $in: [...buyerCompanyIds.map(id => new mongoose.Types.ObjectId(id)), ...supplierCompanyIds.map(id => new mongoose.Types.ObjectId(id))] } } },
+      { $sort: { createdAt: 1 } },
+      { $group: { _id: "$companyId", userId: { $first: "$_id" } } }
+    ])
   ]);
 
   const buyerCompanyMap = new Map(buyerCompanies.map((company) => [company._id.toString(), company]));
   const supplierCompanyMap = new Map(supplierCompanies.map((company) => [company._id.toString(), company]));
   const buyerUserMap = new Map(buyerUsers.map((user) => [user._id.toString(), user]));
   const supplierUserMap = new Map(supplierUsers.map((user) => [user._id.toString(), user]));
+  const fallbackUserMap = new Map(fallbackUsers.map((u) => [u._id.toString(), u.userId.toString()]));
 
   return list.map((deal) => {
     const buyerCompany = buyerCompanyMap.get(deal.buyerCompanyId?.toString()) || null;
@@ -66,6 +72,8 @@ const enrichDeals = async (deals) => {
       supplierUser,
       supplierUserName: displayUserName(supplierUser),
       supplierUserEmail: supplierUser?.email || null,
+      defaultBuyerUserId: fallbackUserMap.get(deal.buyerCompanyId?.toString()) || null,
+      defaultSupplierUserId: fallbackUserMap.get(deal.supplierCompanyId?.toString()) || null,
     };
   });
 };

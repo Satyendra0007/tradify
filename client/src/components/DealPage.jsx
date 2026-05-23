@@ -17,6 +17,7 @@ import {
   AlertCircle, CheckCircle2, Package, ArrowLeft,
   Building2, Globe, MapPin, Users, Smile, Paperclip, FileText, Download, X
 } from 'lucide-react';
+import CallButton from './call/CallButton';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppShell, MetricCard } from './ui';
 import { useAuth } from '../hooks/useAuth';
@@ -228,6 +229,7 @@ function ChatTab({
   documentStatus,
   documentError,
   onGenerateDocument,
+  calleeId,
 }) {
   const { socket } = useSocket();
   const [messages, setMessages] = useState([]);
@@ -303,7 +305,11 @@ function ChatTab({
     const otherName = getPersonName(otherSender);
     const otherEmail = otherSender?.email || '';
     if (otherName && otherName !== 'Participant') {
-      onContactResolve({ counterpartyUserName: otherName, counterpartyUserEmail: otherEmail });
+      onContactResolve({
+        counterpartyUserId: otherSender._id || otherSender,
+        counterpartyUserName: otherName,
+        counterpartyUserEmail: otherEmail
+      });
     }
   }, [messages, onContactResolve, user?._id]);
 
@@ -485,7 +491,7 @@ function ChatTab({
   }
 
   return (
-    <div className="flex h-full min-h-[600px] flex-col overflow-hidden rounded-[28px] border border-[#d8e2ef] bg-white shadow-[0_20px_60px_rgba(15,23,42,0.06)]">
+    <div className="flex h-full flex-col overflow-hidden">
       {error && (
         <div className="m-4 mb-0 flex items-center gap-2 rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700 shrink-0">
           <AlertCircle className="h-4 w-4 shrink-0" /> {error}
@@ -503,9 +509,19 @@ function ChatTab({
             <p className="truncate text-xs text-slate-500">{conversationSubtext || 'Deal participant'}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
-          <span className="h-2 w-2 rounded-full bg-emerald-500" />
-          {messages.length} messages
+        <div className="flex items-center gap-3">
+          {/* Call buttons — shown when there is a known counterparty */}
+          {calleeId && (
+            <CallButton
+              calleeId={calleeId}
+              dealId={dealId}
+              calleeName={conversationName}
+            />
+          )}
+          <div className="flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            {messages.length} messages
+          </div>
         </div>
       </div>
 
@@ -1032,7 +1048,7 @@ export default function DealPage() {
   const [advError,   setAdvError]  = useState('');
   const [shipmentError, setShipmentError] = useState('');
   const [updatingShipment, setUpdatingShipment] = useState(false);
-  const [chatContacts, setChatContacts] = useState({ counterpartyUserName: '', counterpartyUserEmail: '' });
+  const [chatContacts, setChatContacts] = useState({ counterpartyUserId: null, counterpartyUserName: '', counterpartyUserEmail: '' });
   const [company, setCompany] = useState(null);
   const [companyLoading, setCompanyLoading] = useState(Boolean(user?.companyId));
   const [documentLoadingKey, setDocumentLoadingKey] = useState('');
@@ -1246,6 +1262,22 @@ export default function DealPage() {
   const canUpdateShipment = Boolean((isShippingAgent || isAssignedAgent || isAdmin) && ['shipping', 'delivery'].includes(deal.status));
   const visibleTabs = isShippingAgent ? TABS.filter((tab) => tab.key === 'shipment') : TABS;
 
+  // Resolve which user ID to call when the call button is clicked.
+  // We prefer the user who actually sent messages in this chat, fallback to the deal's recorded user.
+  const chatCalleeId = (() => {
+    if (chatContacts?.counterpartyUserId) return chatContacts.counterpartyUserId.toString();
+    
+    const uid = user?._id?.toString();
+    const cId = user?.companyId?.toString();
+    if (!uid || !deal) return null;
+    
+    if (cId && sameId(cId, deal.buyerCompanyId))    return deal.supplierUserId?.toString() || deal.defaultSupplierUserId?.toString() || null;
+    if (cId && sameId(cId, deal.supplierCompanyId)) return deal.buyerUserId?.toString() || deal.defaultBuyerUserId?.toString() || null;
+    if (sameId(uid, deal.shippingAgentId)) return deal.supplierUserId?.toString() || deal.defaultSupplierUserId?.toString() || deal.buyerUserId?.toString() || deal.defaultBuyerUserId?.toString() || null;
+    
+    return null;
+  })();
+
   return (
     <AppShell
       title={deal.productName || 'Deal Workspace'}
@@ -1442,6 +1474,7 @@ export default function DealPage() {
                   documentStatus={companyLoading ? 'Loading company details for document fields…' : documentStatus}
                   documentError={documentError}
                   onGenerateDocument={handleGenerateDocument}
+                  calleeId={chatCalleeId}
                 />
               )}
               {activeTab === 'timeline' && <TimelineTab timeline={deal.timeline} />}

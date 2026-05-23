@@ -1,5 +1,7 @@
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
+const User = require('./modules/user/user.model');
+const { registerCallHandler } = require('./modules/call/call.handler');
 
 let io;
 
@@ -12,7 +14,7 @@ const initSocket = (server) => {
   });
 
   // Authentication Middleware
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth.token;
 
     if (!token) {
@@ -21,7 +23,13 @@ const initSocket = (server) => {
 
     try {
       const decoded = jwt.verify(token, process.env.JWT_SECRET || 'tradafy_super_secret_fallback');
-      socket.user = decoded; // { id, roles, ... }
+      const user = await User.findById(decoded.id).select('-password -__v').lean();
+      
+      if (!user) {
+        return next(new Error('Authentication error: User not found'));
+      }
+      
+      socket.user = user;
       next();
     } catch (err) {
       return next(new Error('Authentication error: Invalid token'));
@@ -29,10 +37,10 @@ const initSocket = (server) => {
   });
 
   io.on('connection', (socket) => {
-    // console.log(`Socket connected: ${socket.id} (User: ${socket.user.id})`);
+    // console.log(`Socket connected: ${socket.id} (User: ${socket.user._id})`);
 
     // Join the user's personal room for direct user notifications if needed
-    socket.join(`user_${socket.user.id}`);
+    socket.join(`user_${socket.user._id}`);
 
     // Join a specific deal room
     socket.on('join_deal', (dealId) => {
@@ -45,6 +53,9 @@ const initSocket = (server) => {
     socket.on('leave_deal', (dealId) => {
       socket.leave(`deal_${dealId}`);
     });
+
+    // Register WebRTC call signaling events
+    registerCallHandler(socket, io);
 
     socket.on('disconnect', () => {
       // console.log(`Socket disconnected: ${socket.id}`);
