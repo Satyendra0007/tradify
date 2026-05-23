@@ -128,10 +128,19 @@ export function CallProvider({ children }) {
 
   // ─── Get user media ──────────────────────────────────────────────────────────
   const getMedia = useCallback(async (type) => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: type === 'video',
-    });
+    const constraints = {
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: type === 'video' ? {
+        width: { ideal: 640, max: 1280 },
+        height: { ideal: 360, max: 720 },
+        frameRate: { ideal: 15, max: 24 },
+      } : false,
+    };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
     localStreamRef.current = stream;
     setLocalStream(stream);
     return stream;
@@ -295,7 +304,15 @@ export function CallProvider({ children }) {
         const pc     = createPeer(remoteCalleeId, acceptedCallId, type);
         peerRef.current = pc;
 
-        stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+        stream.getTracks().forEach((t) => {
+          const sender = pc.addTrack(t, stream);
+          if (t.kind === 'video') {
+            const params = sender.getParameters();
+            if (!params.encodings) params.encodings = [{}];
+            params.encodings[0].maxBitrate = 500000; // Cap video bitrate at 500 kbps for operational stability
+            sender.setParameters(params).catch((e) => console.warn('[WebRTC] Could not optimize video sender', e));
+          }
+        });
 
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
@@ -319,7 +336,15 @@ export function CallProvider({ children }) {
         const pc     = createPeer(remoteCallerId, offeredCallId, type);
         peerRef.current = pc;
 
-        stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+        stream.getTracks().forEach((t) => {
+          const sender = pc.addTrack(t, stream);
+          if (t.kind === 'video') {
+            const params = sender.getParameters();
+            if (!params.encodings) params.encodings = [{}];
+            params.encodings[0].maxBitrate = 500000;
+            sender.setParameters(params).catch((e) => console.warn('[WebRTC] Could not optimize video sender', e));
+          }
+        });
 
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
         await flushPendingCandidates();

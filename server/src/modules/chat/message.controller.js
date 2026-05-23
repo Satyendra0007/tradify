@@ -77,8 +77,8 @@ const resolveAttachmentUrl = (url = '') => {
 const forceCloudinaryAttachment = (url = '') => {
   try {
     const parsed = new URL(url);
-    if (/cloudinary\.com$/i.test(parsed.hostname) && /\/(image|raw)\/upload\//i.test(parsed.pathname) && !/\/fl_attachment\//i.test(parsed.pathname)) {
-      parsed.pathname = parsed.pathname.replace(/\/(image|raw)\/upload\//i, '/$1/upload/fl_attachment/');
+    if (/cloudinary\.com$/i.test(parsed.hostname) && /\/image\/upload\//i.test(parsed.pathname) && !/\/fl_attachment\//i.test(parsed.pathname)) {
+      parsed.pathname = parsed.pathname.replace(/\/image\/upload\//i, '/image/upload/fl_attachment/');
       return parsed.toString();
     }
   } catch {
@@ -296,9 +296,12 @@ const getMessages = async (req, res) => {
   }
 };
 
-// ─── DOWNLOAD ATTACHMENT ────────────────────────────────────────────────────
+// ─── DOWNLOAD / PREVIEW ATTACHMENT ─────────────────────────────────────────
 // @route   GET /api/messages/:messageId/attachments/:attachmentIndex/download
 // @access  Private (Deal participants only)
+// Strategy: validate auth + deal participation, then redirect to the stored
+// Cloudinary URL. Cloudinary raw-upload URLs are public once created, so a
+// simple 302 redirect is the most reliable delivery mechanism.
 const downloadAttachment = async (req, res) => {
   try {
     if (isShippingAgentUser(req.user)) {
@@ -308,6 +311,7 @@ const downloadAttachment = async (req, res) => {
     const { messageId, attachmentIndex } = req.params;
     const disposition = String(req.query.disposition || 'attachment').toLowerCase() === 'inline' ? 'inline' : 'attachment';
     const index = Number.parseInt(attachmentIndex, 10);
+
     if (!isValidId(messageId) || Number.isNaN(index)) {
       return res.status(400).json({ success: false, message: 'Invalid download request.' });
     }
@@ -330,36 +334,36 @@ const downloadAttachment = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Attachment not found.' });
     }
 
-    const candidates = resolveAttachmentUrl(attachment.url);
-    let upstreamResponse = null;
-    let selectedUrl = '';
-    for (const candidate of candidates) {
-      try {
-        upstreamResponse = await fetchBinaryUrl(candidate);
-        selectedUrl = candidate;
-        if (upstreamResponse.ok) break;
-      } catch (error) {
-        upstreamResponse = null;
-      }
+    // Resolve the stored URL to a clean, valid https URL
+    const cloudinaryUrl = normalizeAttachmentUrl(attachment.url);
+    if (!cloudinaryUrl) {
+      return res.status(502).json({ success: false, message: 'Attachment URL is invalid.' });
     }
 
-    if (!upstreamResponse || !upstreamResponse.ok) {
-      const primaryUrl = candidates[0] || normalizeAttachmentUrl(attachment.url);
-      if (!primaryUrl) {
-        return res.status(502).json({ success: false, message: 'Unable to fetch attachment from storage.' });
+    const filename = safeFilename(attachment.name || getAttachmentName(cloudinaryUrl, index));
+    const isPdf = filename.toLowerCase().endsWith('.pdf');
+
+    // Stream the file from Cloudinary directly to the client.
+    // This bypasses Cloudinary's forced "attachment" disposition and CORS limits,
+    // and explicitly sets the correct Content-Type for PDFs so browsers can preview them.
+    const https = require('https');
+    https.get(cloudinaryUrl, (streamRes) => {
+      if (streamRes.statusCode >= 400) {
+        return res.status(streamRes.statusCode).json({ success: false, message: 'Failed to fetch attachment from storage.' });
       }
-      const redirectTarget = disposition === 'inline' ? primaryUrl : forceCloudinaryAttachment(primaryUrl);
-      return res.redirect(302, redirectTarget);
-    }
 
-    const contentType = upstreamResponse.headers['content-type'] || getContentTypeFromName(attachment.name || selectedUrl);
-    const buffer = upstreamResponse.buffer;
-    const filename = safeFilename(attachment.name || getAttachmentName(selectedUrl, index));
+      // Force PDF content type so browsers render it inline instead of downloading
+      const contentType = isPdf ? 'application/pdf' : (streamRes.headers['content-type'] || 'application/octet-stream');
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
 
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Length', buffer.length);
-    res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
-    return res.status(200).send(buffer);
+      // Pipe the stream directly to the response (no memory buffering)
+      streamRes.pipe(res);
+    }).on('error', (err) => {
+      console.error('[downloadAttachment stream error]', err);
+      res.status(500).json({ success: false, message: 'Error streaming attachment.' });
+    });
+
   } catch (error) {
     console.error('[downloadAttachment]', error);
     return res.status(500).json({ success: false, message: 'Internal server error' });

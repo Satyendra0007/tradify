@@ -15,7 +15,11 @@ const { initSocket } = require('./src/socket');
 initSocket(server);
 
 // Security & Middleware
-app.use(helmet()); // Secure HTTP headers
+app.use(helmet({
+  crossOriginResourcePolicy: false,
+  xFrameOptions: false,
+  contentSecurityPolicy: false,
+})); // Secure HTTP headers, with framing allowed for cross-origin frontend
 app.use(cors({
   origin: process.env.FRONTEND_URL,
   credentials: true,

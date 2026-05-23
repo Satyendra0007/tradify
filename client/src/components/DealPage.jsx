@@ -23,6 +23,7 @@ import { AppShell, MetricCard } from './ui';
 import { useAuth } from '../hooks/useAuth';
 import { useSocket } from '../context/SocketContext';
 import { getCompanyById } from '../lib/companyService';
+import { getToken } from '../lib/api';
 import { getDealById, advanceDealStatus, getMessages, sendMessage, updateDealShipment } from '../lib/dealService';
 import { buildDocumentContext, uploadPdfToCloudinary } from '../utils/pdf';
 import { generateLOI } from '../utils/pdf/generateLOI';
@@ -165,9 +166,11 @@ const normalizeAttachmentUrl = (url) => {
   return /^https?:\/\//i.test(value) ? value : `https://${value.replace(/^\/+/, '')}`;
 };
 
-const buildAttachmentApiPath = (messageId, attachmentIndex, disposition = 'attachment') => (
-  `/api/messages/${messageId}/attachments/${attachmentIndex}/download?disposition=${encodeURIComponent(disposition)}`
-);
+const buildAttachmentApiPath = (messageId, attachmentIndex, disposition = 'attachment') => {
+  const token = getToken();
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+  return `${baseUrl}/api/messages/${messageId}/attachments/${attachmentIndex}/download?disposition=${encodeURIComponent(disposition)}&token=${token || ''}`;
+};
 
 const buildAttachmentDownloadUrl = (attachment, fallbackName = '') => {
   const normalized = toAttachmentObject(attachment, fallbackName);
@@ -179,9 +182,8 @@ const buildAttachmentDownloadUrl = (attachment, fallbackName = '') => {
   const isDocument = /\.(pdf|docx?|xlsx?)$/.test(attachmentName) || ['pdf', 'doc', 'xls'].includes(String(normalized.type || '').toLowerCase());
   try {
     const parsed = new URL(baseUrl);
-    if (/cloudinary\.com$/i.test(parsed.hostname) && /\/(image|raw)\/upload\//i.test(parsed.pathname)) {
-      const resourceType = /\/raw\/upload\//i.test(parsed.pathname) || isDocument ? 'raw' : 'image';
-      parsed.pathname = parsed.pathname.replace(/\/(image|raw)\/upload\//i, `/${resourceType}/upload/fl_attachment/`);
+    if (/cloudinary\.com$/i.test(parsed.hostname) && /\/image\/upload\//i.test(parsed.pathname)) {
+      parsed.pathname = parsed.pathname.replace(/\/image\/upload\//i, '/image/upload/fl_attachment/');
       return parsed.toString();
     }
   } catch {
@@ -465,7 +467,7 @@ function ChatTab({
         const fd = new FormData();
         fd.append('file', file);
         fd.append('upload_preset', UPLOAD_PRESET);
-        const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/upload`, {
+        const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUD_NAME}/auto/upload`, {
           method: 'POST',
           body: fd,
         });
@@ -493,14 +495,14 @@ function ChatTab({
   const handleDownloadAttachment = useCallback((messageId, attachmentIndex) => {
     const message = messages.find((item) => item._id === messageId);
     const attachment = message?.attachments?.[attachmentIndex];
-    if (!attachment) {
+    if (!attachment?.url) {
       setError('Attachment link is not available.');
       return;
     }
-
     setError('');
     const link = document.createElement('a');
     link.href = buildAttachmentApiPath(messageId, attachmentIndex, 'attachment');
+    link.download = attachment.name || 'document';
     link.style.display = 'none';
     document.body.appendChild(link);
     link.click();
@@ -510,32 +512,32 @@ function ChatTab({
   const handlePreviewAttachment = useCallback((messageId, attachmentIndex, attachmentName) => {
     const message = messages.find((item) => item._id === messageId);
     const attachment = message?.attachments?.[attachmentIndex];
-    if (!attachment) {
+    if (!attachment?.url) {
       setError('Attachment link is not available.');
       return;
     }
 
-    const attachmentType = getAttachmentType(attachment, attachmentName);
+    const name = attachmentName || attachment.name || 'document';
+    const attachmentType = getAttachmentType(attachment, name);
+
+    // Non-PDF files — just trigger download
     if (attachmentType !== 'PDF') {
       handleDownloadAttachment(messageId, attachmentIndex);
       return;
     }
 
-    const viewUrl = buildAttachmentViewUrl(attachment);
     setError('');
     setPreviewAttachment((prev) => {
       if (prev?.objectUrl) URL.revokeObjectURL(prev.objectUrl);
       return {
         messageId,
         attachmentIndex,
-        name: attachmentName || attachment?.name || 'PDF document',
+        name,
         url: buildAttachmentApiPath(messageId, attachmentIndex, 'inline'),
-        sourceUrl: viewUrl,
         downloadUrl: buildAttachmentApiPath(messageId, attachmentIndex, 'attachment'),
-        objectUrl: '',
       };
     });
-  }, [handleDownloadAttachment, messages]);
+  }, [messages, handleDownloadAttachment]);
 
   const closeAttachmentPreview = useCallback(() => {
     setPreviewAttachment((prev) => {
@@ -919,7 +921,7 @@ function ChatTab({
               </div>
               <div className="flex items-center gap-2">
                 <a
-                  href={previewAttachment.url || previewAttachment.sourceUrl}
+                  href={previewAttachment.url}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 rounded-2xl border border-[#d8e2ef] px-3 py-2 text-sm font-semibold text-[#173b67] transition hover:bg-slate-50"
@@ -927,14 +929,14 @@ function ChatTab({
                   <ExternalLink className="h-4 w-4" />
                   Open
                 </a>
-                <a
-                  href={previewAttachment.downloadUrl || buildAttachmentDownloadUrl({ url: previewAttachment.sourceUrl || previewAttachment.url, name: previewAttachment.name, type: 'pdf' }, previewAttachment.name)}
-                  download={previewAttachment.name}
+                <button
+                  type="button"
+                  onClick={() => handleDownloadAttachment(previewAttachment.messageId, previewAttachment.attachmentIndex)}
                   className="inline-flex items-center gap-2 rounded-2xl bg-[linear-gradient(135deg,#173b67,#245c9d)] px-3 py-2 text-sm font-semibold text-white shadow-[0_12px_24px_rgba(36,92,157,0.25)] transition hover:-translate-y-0.5"
                 >
                   <Download className="h-4 w-4" />
                   Download
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={closeAttachmentPreview}
@@ -1789,7 +1791,7 @@ export default function DealPage() {
           </div>
 
           {/* Right — tab panel */}
-          <div className="flex h-[600px] min-h-[600px] flex-col rounded-[28px] border border-[#d8e2ef] bg-white p-4 shadow-[0_22px_60px_rgba(15,23,42,0.06)]">
+          <div className="flex h-[800px] min-h-[800px] flex-col rounded-[28px] border border-[#d8e2ef] bg-white p-4 shadow-[0_22px_60px_rgba(15,23,42,0.06)]">
             {/* Tabs */}
             <div className="mb-3.5 flex shrink-0 flex-wrap gap-2 border-b border-slate-100 pb-3">
               {visibleTabs.map((tab) => {

@@ -6,8 +6,13 @@ const protect = async (req, res, next) => {
   let token;
 
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+    token = req.headers.authorization.split(' ')[1];
+  } else if (req.query.token) {
+    token = req.query.token;
+  }
+
+  if (token) {
     try {
-      token = req.headers.authorization.split(' ')[1];
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET || 'tradafy_super_secret_fallback');
 
@@ -27,10 +32,10 @@ const protect = async (req, res, next) => {
       // return prevents Express from emitting "headers already sent" errors
       return res.status(401).json({ success: false, message: 'Not authorized, token failed' });
     }
+  } else {
+    // Reached only when no token is present at all
+    return res.status(401).json({ success: false, message: 'Not authorized, no token provided' });
   }
-
-  // Reached only when no Authorization header is present at all
-  return res.status(401).json({ success: false, message: 'Not authorized, no token provided' });
 };
 
 // Grant access to specific roles
