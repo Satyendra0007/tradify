@@ -155,7 +155,7 @@ export default function ActiveCallOverlay() {
             <p className="mt-0.5 text-xs text-slate-400">{duration}</p>
           )}
           {/* CRITICAL: Hidden audio element to actually play the remote audio stream */}
-          <audio ref={remoteVideoRef} autoPlay playsInline className="hidden" aria-hidden="true" />
+          <audio ref={remoteVideoRef} autoPlay playsInline className="opacity-0 absolute w-0 h-0 pointer-events-none" aria-hidden="true" />
         </div>
       )}
 

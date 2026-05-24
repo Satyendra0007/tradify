@@ -381,10 +381,14 @@ export function CallProvider({ children }) {
         stream.getTracks().forEach((t) => {
           const sender = pc.addTrack(t, stream);
           if (t.kind === 'video') {
-            const params = sender.getParameters();
-            if (!params.encodings) params.encodings = [{}];
-            params.encodings[0].maxBitrate = 500000; // Cap video bitrate at 500 kbps for operational stability
-            sender.setParameters(params).catch((e) => console.warn('[WebRTC] Could not optimize video sender', e));
+            try {
+              const params = sender.getParameters();
+              if (!params.encodings) params.encodings = [{}];
+              params.encodings[0].maxBitrate = 500000;
+              sender.setParameters(params).catch((e) => console.warn('[WebRTC] Could not optimize video sender (async)', e));
+            } catch (e) {
+              console.warn('[WebRTC] Skipping video optimization (not supported on this browser/device)', e);
+            }
           }
         });
 
@@ -424,10 +428,14 @@ export function CallProvider({ children }) {
         stream.getTracks().forEach((t) => {
           const sender = pc.addTrack(t, stream);
           if (t.kind === 'video') {
-            const params = sender.getParameters();
-            if (!params.encodings) params.encodings = [{}];
-            params.encodings[0].maxBitrate = 500000;
-            sender.setParameters(params).catch((e) => console.warn('[WebRTC] Could not optimize video sender', e));
+            try {
+              const params = sender.getParameters();
+              if (!params.encodings) params.encodings = [{}];
+              params.encodings[0].maxBitrate = 500000;
+              sender.setParameters(params).catch((e) => console.warn('[WebRTC] Could not optimize video sender (async)', e));
+            } catch (e) {
+              console.warn('[WebRTC] Skipping video optimization (not supported on this browser/device)', e);
+            }
           }
         });
 
@@ -464,21 +472,22 @@ export function CallProvider({ children }) {
     // ── call:ice_candidate ─────────────────────────────────────────────────────
     const onIceCandidate = async ({ candidate }) => {
       try {
-        if (!peerRef.current || !candidate) return;
+        if (!candidate) return; // Ignore null candidates (end of ICE gathering)
         
-        // CRITICAL: Only add candidate if setRemoteDescription has FULLY resolved.
-        // Relying on pc.remoteDescription object existence causes race conditions 
-        // if the browser is still actively parsing the SDP offer/answer.
-        if (isRemoteDescrSet.current) {
-          try {
-            await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
-            console.log('[WebRTC] addIceCandidate success');
-          } catch (e) {
-            console.error(`[WebRTC] addIceCandidate failed: ${e.name} - ${e.message}`);
-          }
-        } else {
-          console.log('[WebRTC] Queueing ICE candidate (remoteDescription not fully applied yet)');
+        // CRITICAL: Candidates can arrive via sockets milliseconds BEFORE the 
+        // call:offer or call:answer events arrive to initialize peerRef.
+        // We MUST queue them instead of discarding them if peerRef is null.
+        if (!peerRef.current || !isRemoteDescrSet.current) {
+          console.log('[WebRTC] Queueing ICE candidate (peer or remoteDescription not ready)');
           pendingCandidates.current.push(candidate);
+          return;
+        }
+
+        try {
+          await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+          console.log('[WebRTC] addIceCandidate success');
+        } catch (e) {
+          console.error(`[WebRTC] addIceCandidate failed: ${e.name} - ${e.message}`);
         }
       } catch (err) {
         console.warn('[onIceCandidate]', err);
