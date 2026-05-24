@@ -30,8 +30,7 @@ import React, {
 import { useSocket } from './SocketContext';
 
 const ICE_CONFIG = {
-  // TEMPORARY DEBUGGING: Force TURN relay-only mode to verify Metered credentials and cross-network capabilities
-  iceTransportPolicy: "relay",
+  iceTransportPolicy: "all",
   iceServers: [
     { 
       urls: [
@@ -239,34 +238,14 @@ export function CallProvider({ children }) {
       console.log(`[WebRTC] signalingstatechange: ${pc.signalingState}`);
     };
 
-    pc.oniceconnectionstatechange = async () => {
+    pc.oniceconnectionstatechange = () => {
       console.log(`[WebRTC] iceconnectionstatechange: ${pc.iceConnectionState}`);
       
-      // Detailed candidate pair debugging
-      try {
-        const stats = await pc.getStats();
-        stats.forEach((report) => {
-          if (report.type === 'candidate-pair') {
-            if (report.state === 'succeeded' || report.state === 'in-progress' || report.state === 'failed') {
-               console.log(`[WebRTC Stats] Pair [${report.state}] - Local: ${report.localCandidateId}, Remote: ${report.remoteCandidateId}`);
-            }
-          }
-        });
-      } catch (e) {
-        console.warn('[WebRTC] Failed to fetch stats', e);
-      }
-
+      // 'disconnected' is a recoverable state in WebRTC (e.g., temporary packet loss).
+      // Only tear down the call if it definitively reaches 'failed' or 'closed'.
       if (['failed', 'closed'].includes(pc.iceConnectionState)) {
-        console.error(`[WebRTC] ICE negotiation ${pc.iceConnectionState}. Waiting 5 seconds for stabilization...`);
-        // Provide a 5-second stabilization window before declaring terminal failure
-        setTimeout(() => {
-          if (pc && ['failed', 'closed'].includes(pc.iceConnectionState)) {
-            console.error(`[WebRTC] ICE failure confirmed after 5s window. Ending call.`);
-            resetToIdle();
-          } else {
-            console.log(`[WebRTC] ICE recovered! Current state: ${pc.iceConnectionState}`);
-          }
-        }, 5000);
+        console.error(`[WebRTC] ICE negotiation failed or closed. Ending call.`);
+        resetToIdle();
       }
     };
 
