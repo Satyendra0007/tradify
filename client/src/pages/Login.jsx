@@ -198,7 +198,7 @@ function LoginPage() {
                   <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-[#245c9d] focus:ring-[#245c9d]" />
                   <span className="text-sm font-medium text-slate-600">Remember me</span>
                 </label>
-                <button type="button" className="text-sm font-bold text-[#245c9d] hover:underline">Forgot password?</button>
+                <button type="button" onClick={() => navigate('/forgot-password')} className="text-sm font-bold text-[#245c9d] hover:underline">Forgot password?</button>
               </div>
 
               <div className="pt-2">

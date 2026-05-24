@@ -182,3 +182,48 @@ export const verifyOtp = async (phone, code) => {
     throw new Error(extractApiError(error, 'OTP verification failed. Please try again.'));
   }
 };
+
+/**
+ * Initiates the forgot password flow by sending an OTP to the user's phone.
+ * @param {string} phone — E.164 format
+ */
+export const forgotPassword = async (phone) => {
+  try {
+    const { data } = await api.post('/auth/forgot-password', { phone });
+    return data.success;
+  } catch (error) {
+    throw new Error(extractApiError(error, 'Failed to initiate password reset. Please try again.'));
+  }
+};
+
+/**
+ * Verifies the OTP code for password reset and returns the temporary reset token.
+ * @param {string} phone — E.164 format
+ * @param {string} code  — 6-digit OTP
+ * @returns {string} resetToken
+ */
+export const verifyResetOtp = async (phone, code) => {
+  try {
+    const { data } = await api.post('/auth/verify-reset-otp', { phone, code });
+    if (data.success && data.resetToken) {
+      return data.resetToken;
+    }
+    throw new Error(data.message || 'OTP verification failed');
+  } catch (error) {
+    throw new Error(extractApiError(error, 'OTP verification failed. Please try again.'));
+  }
+};
+
+/**
+ * Resets the password using the temporary reset token.
+ * @param {string} resetToken — JWT token from verifyResetOtp
+ * @param {string} newPassword — New password
+ */
+export const resetPassword = async (resetToken, newPassword) => {
+  try {
+    const { data } = await api.post('/auth/reset-password', { resetToken, newPassword });
+    return data.success;
+  } catch (error) {
+    throw new Error(extractApiError(error, 'Failed to reset password. Please try again.'));
+  }
+};

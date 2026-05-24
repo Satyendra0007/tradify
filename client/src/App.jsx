@@ -8,6 +8,7 @@ import MarketingTracker from './components/MarketingTracker';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/Login';
 import RegisterPage from './pages/Register';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import DashboardPage from './components/Dashboard';
 import CompanySetupPage from './pages/CompanySetupPage';
 import ProductsPage from './pages/ProductsPage';
@@ -151,6 +152,7 @@ export default function App() {
         <Route element={<RedirectIfAuth />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         </Route>
 
         {/* OTP verification — public, accessible right after registration */}

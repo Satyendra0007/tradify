@@ -447,4 +447,158 @@ const updateUserPhone = async (req, res) => {
   }
 };
 
-module.exports = { registerUser, loginUser, sendOtp, resendOtp, verifyOtp, updateUserPhone, getMe };
+// ────────────────────────────────────────────────────────────────────────────
+// @desc    Initiate forgot password flow (Send OTP)
+// @route   POST /api/auth/forgot-password
+// @access  Public
+// ────────────────────────────────────────────────────────────────────────────
+const forgotPassword = async (req, res) => {
+  try {
+    const { phone } = req.body;
+
+    if (!phone) {
+      return res.status(400).json({ success: false, message: 'Phone number is required' });
+    }
+
+    if (!/^\+[1-9]\d{6,14}$/.test(phone)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phone must be in E.164 format (e.g. +919876543210)'
+      });
+    }
+
+    const user = await User.findOne({ phone });
+
+    // Security: Do NOT reveal if the user exists to prevent phone enumeration.
+    // We always return the exact same success response.
+    if (user) {
+      try {
+        await triggerOtp(phone);
+      } catch (otpErr) {
+        console.error('[forgotPassword] OTP send failed:', otpErr.message);
+        // We still return 200 to prevent enumeration, but log the error internally.
+      }
+    }
+
+    // Generic success message
+    res.json({
+      success: true,
+      message: 'If an account with that phone number exists, a verification code has been sent.'
+    });
+  } catch (error) {
+    console.error('[forgotPassword]', error.message);
+    res.status(500).json({ success: false, message: 'Server error initiating password reset' });
+  }
+};
+
+// ────────────────────────────────────────────────────────────────────────────
+// @desc    Verify OTP for password reset and issue temporary reset token
+// @route   POST /api/auth/verify-reset-otp
+// @access  Public
+// ────────────────────────────────────────────────────────────────────────────
+const verifyResetOtp = async (req, res) => {
+  try {
+    const { phone, code } = req.body;
+
+    if (!phone || !code) {
+      return res.status(400).json({ success: false, message: 'Phone and code are required' });
+    }
+
+    const user = await User.findOne({ phone }).select('+password');
+    if (!user) {
+      // Again, prevent enumeration, but we must fail the OTP check if no user.
+      return res.status(400).json({ success: false, message: 'Invalid or expired OTP code. Please try again.' });
+    }
+
+    let approved = false;
+    try {
+      approved = await checkOtp(phone, String(code).trim());
+    } catch (twilioErr) {
+      console.error('[verifyResetOtp] Twilio error:', twilioErr.message);
+      return res.status(500).json({ success: false, message: 'OTP check failed. Please try again.' });
+    }
+
+    if (!approved) {
+      return res.status(400).json({ success: false, message: 'Invalid or expired OTP code. Please try again.' });
+    }
+
+    // Generate a temporary, one-time-use reset token valid for 15 minutes.
+    // By embedding the current password hash in the payload, the token inherently
+    // invalidates itself the moment the password is changed.
+    const resetToken = jwt.sign(
+      { 
+        id: user._id, 
+        purpose: 'reset_password', 
+        version: user.password 
+      },
+      process.env.JWT_SECRET || 'tradafy_super_secret_fallback',
+      { expiresIn: '15m' }
+    );
+
+    res.json({
+      success: true,
+      message: 'OTP verified. You may now reset your password.',
+      resetToken
+    });
+  } catch (error) {
+    console.error('[verifyResetOtp]', error.message);
+    res.status(500).json({ success: false, message: 'OTP verification failed' });
+  }
+};
+
+// ────────────────────────────────────────────────────────────────────────────
+// @desc    Reset password securely using the temporary reset token
+// @route   POST /api/auth/reset-password
+// @access  Public
+// ────────────────────────────────────────────────────────────────────────────
+const resetPassword = async (req, res) => {
+  try {
+    const { resetToken, newPassword } = req.body;
+
+    if (!resetToken || !newPassword) {
+      return res.status(400).json({ success: false, message: 'Reset token and new password are required' });
+    }
+
+    if (newPassword.length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters long' });
+    }
+
+    // Verify token validity
+    let decoded;
+    try {
+      decoded = jwt.verify(resetToken, process.env.JWT_SECRET || 'tradafy_super_secret_fallback');
+    } catch (err) {
+      return res.status(400).json({ success: false, message: 'Invalid or expired reset token. Please request a new OTP.' });
+    }
+
+    // Enforce token purpose
+    if (decoded.purpose !== 'reset_password') {
+      return res.status(400).json({ success: false, message: 'Invalid token purpose.' });
+    }
+
+    const user = await User.findById(decoded.id).select('+password');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    // Enforce ONE-TIME-USE constraint
+    // If the password was already changed, the hash in the DB will differ from the token.
+    if (decoded.version !== user.password) {
+      return res.status(400).json({ success: false, message: 'This reset token has already been used. Please request a new OTP.' });
+    }
+
+    // Update password (pre-save hook will hash it)
+    user.password = newPassword;
+    await user.save();
+
+    res.json({
+      success: true,
+      message: 'Password successfully reset. You can now log in with your new password.'
+    });
+  } catch (error) {
+    console.error('[resetPassword]', error.message);
+    res.status(500).json({ success: false, message: 'Server error resetting password' });
+  }
+};
+
+module.exports = { registerUser, loginUser, sendOtp, resendOtp, verifyOtp, updateUserPhone, getMe, forgotPassword, verifyResetOtp, resetPassword };
