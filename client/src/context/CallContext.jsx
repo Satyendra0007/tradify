@@ -93,9 +93,10 @@ export function CallProvider({ children }) {
 
   // ── WebRTC refs ────────────────────────────────────────────────────────────
   const peerRef             = useRef(null);
-  const localStreamRef      = useRef(null);
-  const pendingCandidates   = useRef([]);
-  const isInitializingMedia = useRef(false);
+  const localStreamRef        = useRef(null);
+  const pendingCandidates     = useRef([]);
+  const isInitializingMedia   = useRef(false);
+  const isRemoteDescrSet      = useRef(false);
 
   // ─── Cleanup helper ─────────────────────────────────────────────────────────
   const cleanup = useCallback(() => {
@@ -107,10 +108,13 @@ export function CallProvider({ children }) {
       peerRef.current.onicecandidate             = null;
       peerRef.current.ontrack                    = null;
       peerRef.current.oniceconnectionstatechange = null;
+      peerRef.current.onconnectionstatechange    = null;
+      peerRef.current.onsignalingstatechange     = null;
       peerRef.current.close();
       peerRef.current = null;
     }
     pendingCandidates.current = [];
+    isRemoteDescrSet.current = false;
     setLocalStream(null);
     setRemoteStream(null);
     setIsMuted(false);
@@ -191,11 +195,15 @@ export function CallProvider({ children }) {
   // ─── Flush pending ICE candidates ────────────────────────────────────────────
   const flushPendingCandidates = useCallback(async () => {
     if (!peerRef.current) return;
+    if (pendingCandidates.current.length > 0) {
+      console.log(`[WebRTC] Flushing ${pendingCandidates.current.length} queued ICE candidates`);
+    }
     for (const c of pendingCandidates.current) {
       try {
         await peerRef.current.addIceCandidate(new RTCIceCandidate(c));
+        console.log('[WebRTC] Queued addIceCandidate success');
       } catch (e) {
-        console.warn('[ICE] Failed to add queued candidate', e);
+        console.error(`[WebRTC] Queued addIceCandidate failed: ${e.name} - ${e.message}`);
       }
     }
     pendingCandidates.current = [];
@@ -423,6 +431,7 @@ export function CallProvider({ children }) {
         });
 
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        isRemoteDescrSet.current = true;
         await flushPendingCandidates();
 
         const answer = await pc.createAnswer();
@@ -444,6 +453,7 @@ export function CallProvider({ children }) {
       try {
         if (!peerRef.current) return;
         await peerRef.current.setRemoteDescription(new RTCSessionDescription(answer));
+        isRemoteDescrSet.current = true;
         await flushPendingCandidates();
       } catch (err) {
         console.error('[onAnswer]', err);
@@ -454,9 +464,19 @@ export function CallProvider({ children }) {
     const onIceCandidate = async ({ candidate }) => {
       try {
         if (!peerRef.current || !candidate) return;
-        if (peerRef.current.remoteDescription) {
-          await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+        
+        // CRITICAL: Only add candidate if setRemoteDescription has FULLY resolved.
+        // Relying on pc.remoteDescription object existence causes race conditions 
+        // if the browser is still actively parsing the SDP offer/answer.
+        if (isRemoteDescrSet.current) {
+          try {
+            await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+            console.log('[WebRTC] addIceCandidate success');
+          } catch (e) {
+            console.error(`[WebRTC] addIceCandidate failed: ${e.name} - ${e.message}`);
+          }
         } else {
+          console.log('[WebRTC] Queueing ICE candidate (remoteDescription not fully applied yet)');
           pendingCandidates.current.push(candidate);
         }
       } catch (err) {
