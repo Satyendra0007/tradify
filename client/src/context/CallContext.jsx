@@ -92,9 +92,10 @@ export function CallProvider({ children }) {
   useEffect(() => { incomingCallRef.current = incomingCall; }, [incomingCall]);
 
   // ── WebRTC refs ────────────────────────────────────────────────────────────
-  const peerRef           = useRef(null);
-  const localStreamRef    = useRef(null);
-  const pendingCandidates = useRef([]);
+  const peerRef             = useRef(null);
+  const localStreamRef      = useRef(null);
+  const pendingCandidates   = useRef([]);
+  const isInitializingMedia = useRef(false);
 
   // ─── Cleanup helper ─────────────────────────────────────────────────────────
   const cleanup = useCallback(() => {
@@ -128,22 +129,63 @@ export function CallProvider({ children }) {
 
   // ─── Get user media ──────────────────────────────────────────────────────────
   const getMedia = useCallback(async (type) => {
-    const constraints = {
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-      video: type === 'video' ? {
-        width: { ideal: 640, max: 1280 },
-        height: { ideal: 360, max: 720 },
-        frameRate: { ideal: 15, max: 24 },
-      } : false,
-    };
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
-    localStreamRef.current = stream;
-    setLocalStream(stream);
-    return stream;
+    // 1. Singleton check: return existing stream if it meets requirements
+    if (localStreamRef.current) {
+      const hasVideo = localStreamRef.current.getVideoTracks().length > 0;
+      if ((type === 'video' && hasVideo) || type === 'audio') {
+        return localStreamRef.current;
+      }
+    }
+
+    // 2. Lock check: wait if already initializing to prevent AbortError/duplicates
+    if (isInitializingMedia.current) {
+      return new Promise((resolve) => {
+        const interval = setInterval(() => {
+          if (!isInitializingMedia.current) {
+            clearInterval(interval);
+            resolve(localStreamRef.current);
+          }
+        }, 100);
+      });
+    }
+
+    isInitializingMedia.current = true;
+    try {
+      const constraints = {
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: type === 'video' ? {
+          width: { ideal: 640, max: 1280 },
+          height: { ideal: 360, max: 720 },
+          frameRate: { ideal: 15, max: 24 },
+        } : false,
+      };
+      
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      
+      // Zombie track prevention: if call was canceled during camera startup
+      if (callStateRef.current === 'idle') {
+        stream.getTracks().forEach((t) => t.stop());
+        return null;
+      }
+
+      // Cleanup old stream if replacing (e.g. audio -> video)
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+      return stream;
+    } catch (err) {
+      console.error('[WebRTC] Media initialization failed:', err);
+      throw err;
+    } finally {
+      isInitializingMedia.current = false;
+    }
   }, []);
 
   // ─── Flush pending ICE candidates ────────────────────────────────────────────
@@ -180,8 +222,20 @@ export function CallProvider({ children }) {
       }
     };
 
+    pc.onconnectionstatechange = () => {
+      console.log(`[WebRTC] connectionstatechange: ${pc.connectionState}`);
+    };
+
+    pc.onsignalingstatechange = () => {
+      console.log(`[WebRTC] signalingstatechange: ${pc.signalingState}`);
+    };
+
     pc.oniceconnectionstatechange = () => {
-      if (['disconnected', 'failed', 'closed'].includes(pc.iceConnectionState)) {
+      console.log(`[WebRTC] iceconnectionstatechange: ${pc.iceConnectionState}`);
+      // 'disconnected' is a recoverable state in WebRTC (e.g., temporary packet loss).
+      // Only tear down the call if it definitively reaches 'failed' or 'closed'.
+      if (['failed', 'closed'].includes(pc.iceConnectionState)) {
+        console.error(`[WebRTC] ICE negotiation failed or closed. Ending call.`);
         resetToIdle();
       }
     };
@@ -301,7 +355,18 @@ export function CallProvider({ children }) {
 
         const type   = callTypeRef.current;
         const stream = await getMedia(type);
-        const pc     = createPeer(remoteCalleeId, acceptedCallId, type);
+        if (!stream) return; // Call was likely canceled during media startup
+        
+        // Strict readiness check: ensure tracks are live before SDP negotiation
+        const hasActiveTracks = stream.getTracks().some((t) => t.readyState === 'live');
+        if (!hasActiveTracks) throw new Error('Media stream tracks are not live');
+
+        // Prevent duplicate peer connections
+        if (peerRef.current) {
+          peerRef.current.close();
+        }
+
+        const pc = createPeer(remoteCalleeId, acceptedCallId, type);
         peerRef.current = pc;
 
         stream.getTracks().forEach((t) => {
@@ -333,7 +398,18 @@ export function CallProvider({ children }) {
       try {
         const type   = incomingCallRef.current?.callType || callTypeRef.current;
         const stream = await getMedia(type);
-        const pc     = createPeer(remoteCallerId, offeredCallId, type);
+        if (!stream) return; // Call was likely canceled during media startup
+        
+        // Strict readiness check: ensure tracks are live before SDP negotiation
+        const hasActiveTracks = stream.getTracks().some((t) => t.readyState === 'live');
+        if (!hasActiveTracks) throw new Error('Media stream tracks are not live');
+
+        // Prevent duplicate peer connections
+        if (peerRef.current) {
+          peerRef.current.close();
+        }
+
+        const pc = createPeer(remoteCallerId, offeredCallId, type);
         peerRef.current = pc;
 
         stream.getTracks().forEach((t) => {
