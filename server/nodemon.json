@@ -1,0 +1,11 @@
+{
+  "watch": ["index.js", "src/"],
+  "ext": "js,json",
+  "ignore": [
+    "node_modules/",
+    "test*.js",
+    "scripts/",
+    "*.log"
+  ],
+  "delay": "1000"
+}

@@ -43,6 +43,7 @@ import PricingPage     from './pages/PricingPage';
 import BillingSuccessPage from './pages/BillingSuccessPage';
 import NewsPage from './pages/NewsPage';
 import EventsPage from './pages/EventsPage';
+import BlogPage from './pages/BlogPage';
 import NotFound from './pages/NotFound';
 
 
@@ -164,6 +165,7 @@ export default function App() {
         <Route path="/premium-plans" element={<PremiumPlansPage />} />
         <Route path="/news" element={<NewsPage />} />
         <Route path="/events" element={<EventsPage />} />
+        <Route path="/blog" element={<BlogPage />} />
 
         {/* ── Authenticated ── */}
         <Route element={<RequireAuth />}>

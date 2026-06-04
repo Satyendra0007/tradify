@@ -69,6 +69,7 @@ export function PublicHeader() {
       <div className="hidden lg:flex items-center gap-8 font-bold text-slate-600 xl:gap-12">
         <button onClick={() => navigate('/dashboard')} className="hover:text-[#0A2540] transition-colors">Browse Workspace</button>
         <button onClick={() => navigate('/products')} className="hover:text-[#0A2540] transition-colors">View Products</button>
+        <button onClick={() => navigate('/blog')} className="hover:text-[#0A2540] transition-colors">Blog</button>
       </div>
 
       <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end sm:gap-3">
@@ -157,6 +158,7 @@ export function Footer() {
             <ul className="space-y-4 text-sm">
               <li><button onClick={() => { window.scrollTo(0, 0); navigate('/products'); }} className="hover:text-white transition-colors">Our Products</button></li>
               <li><button onClick={() => { window.scrollTo(0, 0); navigate('/news'); }} className="hover:text-white transition-colors">Newspage</button></li>
+              <li><button onClick={() => { window.scrollTo(0, 0); navigate('/blog'); }} className="hover:text-white transition-colors">Blog</button></li>
               <li><button onClick={() => { window.scrollTo(0, 0); navigate('/events'); }} className="hover:text-white transition-colors">Network & Events</button></li>
               <li><button className="hover:text-white transition-colors cursor-not-allowed">Verified Suppliers</button></li>
             </ul>

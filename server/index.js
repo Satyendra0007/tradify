@@ -14,14 +14,22 @@ const server = http.createServer(app);
 const { initSocket } = require('./src/socket');
 initSocket(server);
 
-// Security & Middleware
 app.use(helmet({
   crossOriginResourcePolicy: false,
   xFrameOptions: false,
   contentSecurityPolicy: false,
 })); // Secure HTTP headers, with framing allowed for cross-origin frontend
+// Secure CORS configuration allowing standard development and production hosts
+const allowedOrigins = [process.env.FRONTEND_URL].filter(Boolean);
 app.use(cors({
-  origin: process.env.FRONTEND_URL,
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const isLocal = origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:');
+    if (isLocal || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('CORS blocked this request from the origin.'));
+  },
   credentials: true,
 }));
 
