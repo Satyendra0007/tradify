@@ -11,7 +11,7 @@ export default function BlogPage() {
   useEffect(() => {
     // Dynamically insert the Soro script on component mount
     const script = document.createElement('script');
-    script.src = 'https://app.trysoro.com/api/embed/32d06a14-7e03-4b5e-b01d-0b0c115ad324';
+    script.src = 'https://app.trysoro.com/api/embed/283c1a26-f192-46b7-b682-f09b31cdcbba';
     script.defer = true;
     document.body.appendChild(script);
 
