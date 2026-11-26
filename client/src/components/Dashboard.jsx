@@ -1226,9 +1226,11 @@ function DashboardPage() {
                     {overviewCards.map((card) => {
                       const Icon = card.icon;
                       return (
-                        <div
+                        <button
                           key={card.label}
-                          className="rounded-[22px] border border-slate-100 bg-[linear-gradient(180deg,#ffffff_0%,#f7f9fc_100%)] p-4 shadow-sm"
+                          type="button"
+                          onClick={() => navigate(hasRole(user, 'supplier') ? '/deal-request' : '/deal-request')}
+                          className="rounded-[22px] border border-slate-100 bg-[linear-gradient(180deg,#ffffff_0%,#f7f9fc_100%)] p-4 shadow-sm text-left cursor-pointer transition-all hover:border-[#245c9d]/30 hover:shadow-md hover:bg-[linear-gradient(180deg,#f0f6ff_0%,#e8f0fb_100%)] active:scale-[0.98]"
                         >
                           <p className="text-sm text-slate-700">{card.label}</p>
                           <div className="mt-4 flex items-center justify-between gap-3">
@@ -1240,7 +1242,7 @@ function DashboardPage() {
                               <Icon className="h-5 w-5" />
                             </div>
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
