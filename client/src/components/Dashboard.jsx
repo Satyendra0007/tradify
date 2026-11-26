@@ -7,7 +7,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
-  Bell,
   BriefcaseBusiness,
   CheckCircle2,
   ChevronDown,
@@ -908,12 +907,6 @@ function DashboardPage() {
                 </div>
 
                 <div className="flex items-center justify-between gap-3 xl:justify-end">
-                  <button className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-[#d4e0ee] bg-white text-slate-600 shadow-sm transition hover:bg-slate-50">
-                    <Bell className="h-4.5 w-4.5" />
-                    <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white">
-                      {Math.min(99, counts.unreadMessages + 8)}
-                    </span>
-                  </button>
 
                   <button
                     onClick={() => navigate(user?.companyId ? `/company/${user.companyId}` : '/company/setup')}
