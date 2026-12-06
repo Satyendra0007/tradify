@@ -324,7 +324,7 @@ export function PublicLayout({ children, topSlot = null }) {
   );
 }
 
-export function AppShell({ title, subtitle, children }) {
+export function AppShell({ title, subtitle, titleContent = null, children }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -481,7 +481,12 @@ export function AppShell({ title, subtitle, children }) {
                       {roleLabel}
                     </div>
                   </div>
-                  {title ? (
+                  {titleContent ? (
+                    <>
+                      {titleContent}
+                      {subtitle ? <p className="mt-1 max-w-3xl text-sm text-slate-600">{subtitle}</p> : null}
+                    </>
+                  ) : title ? (
                     <>
                       <h1 className="text-2xl font-semibold tracking-[-0.02em] text-[#13355e] sm:text-3xl">{title}</h1>
                       {subtitle ? <p className="mt-1 max-w-3xl text-sm text-slate-600">{subtitle}</p> : null}
