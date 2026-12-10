@@ -3,6 +3,7 @@ const rateLimit = require('express-rate-limit');
 const { protect, authorize } = require('../../middleware/auth.middleware');
 const {
   createDemandRequest,
+  getPublicDemandRequests,
   getMyDemandRequests,
   getAllDemandRequests,
   updateDemandRequestStatus,
@@ -18,6 +19,7 @@ const submitLimiter = rateLimit({
   message: { success: false, message: 'Too many requests. Please try again later.' },
 });
 
+router.get('/public', getPublicDemandRequests);
 router.post('/', protect, submitLimiter, createDemandRequest);
 router.get('/my', protect, getMyDemandRequests);
 router.get('/', protect, authorize('admin'), getAllDemandRequests);

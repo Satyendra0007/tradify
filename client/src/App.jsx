@@ -13,6 +13,7 @@ import DashboardPage from './components/Dashboard';
 import CompanySetupPage from './pages/CompanySetupPage';
 import ProductsPage from './pages/ProductsPage';
 import ProductDetailPage from './pages/ProductDetailPage';
+import DemandRequestsPage from './pages/DemandRequestsPage';
 import PremiumPlansPage from './pages/PremiumPlansPage';
 
 import RequestQuotePage from './components/RequestQuotePage';
@@ -161,6 +162,7 @@ export default function App() {
 
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/product/:productId" element={<ProductDetailPage />} />
+        <Route path="/demand-requests" element={<DemandRequestsPage />} />
         <Route path="/pricing" element={<PricingPage />} />
         <Route path="/premium-plans" element={<PremiumPlansPage />} />
         <Route path="/news" element={<NewsPage />} />

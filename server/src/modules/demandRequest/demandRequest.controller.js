@@ -4,6 +4,9 @@ const { DEMAND_STATUSES } = require('./demandRequest.model');
 const { validateDemandRequest } = require('./demandRequest.validator');
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
+const PUBLIC_DEMAND_STATUSES = ['pending', 'reviewing', 'fulfilled'];
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const getPagination = (query) => {
   const page = Math.max(parseInt(query.page || 1, 10), 1);
@@ -43,6 +46,60 @@ const createDemandRequest = async (req, res) => {
     });
   } catch (error) {
     console.error('[demandRequest.create]', error);
+    return res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+};
+
+// @route   GET /api/demand-requests/public
+// @desc    Get open public demand requests (sanitized, no user PII)
+// @access  Public
+const getPublicDemandRequests = async (req, res) => {
+  try {
+    const { page, limitValue, skip } = getPagination(req.query);
+    const query = {
+      status: { $in: PUBLIC_DEMAND_STATUSES },
+    };
+
+    if (req.query.status && PUBLIC_DEMAND_STATUSES.includes(req.query.status)) {
+      query.status = req.query.status;
+    }
+
+    if (req.query.productType && req.query.productType.trim()) {
+      query.productType = new RegExp(`^${escapeRegex(req.query.productType.trim())}$`, 'i');
+    }
+
+    if (req.query.search && req.query.search.trim()) {
+      const regex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
+      query.$or = [
+        { productName: regex },
+        { productType: regex },
+        { extraInfo: regex },
+      ];
+    }
+
+    const [requests, total, productTypes] = await Promise.all([
+      DemandRequest.find(query)
+        .select('productName productType productQuantity unit extraInfo status companyId createdAt')
+        .populate('companyId', 'name country city')
+        .skip(skip)
+        .limit(limitValue)
+        .sort({ createdAt: -1 })
+        .lean(),
+      DemandRequest.countDocuments(query),
+      DemandRequest.distinct('productType', { status: { $in: PUBLIC_DEMAND_STATUSES } }),
+    ]);
+
+    return res.json({
+      success: true,
+      count: requests.length,
+      total,
+      totalPages: Math.ceil(total / limitValue) || 1,
+      page,
+      productTypes: productTypes.filter(Boolean).sort((a, b) => a.localeCompare(b)),
+      data: requests,
+    });
+  } catch (error) {
+    console.error('[demandRequest.getPublic]', error);
     return res.status(500).json({ success: false, message: 'Internal server error' });
   }
 };
@@ -155,6 +212,7 @@ const updateDemandRequestStatus = async (req, res) => {
 
 module.exports = {
   createDemandRequest,
+  getPublicDemandRequests,
   getMyDemandRequests,
   getAllDemandRequests,
   updateDemandRequestStatus,

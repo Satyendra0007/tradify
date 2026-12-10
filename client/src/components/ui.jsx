@@ -66,9 +66,17 @@ export function PublicHeader() {
         <BrandMark size="md" tone="light" showSubtext subtext="Global Trade Workspace" />
       </button>
 
-      <div className="hidden lg:flex items-center gap-8 font-bold text-slate-600 xl:gap-12">
+      <div className="hidden lg:flex items-center gap-6 font-bold text-slate-600 xl:gap-10">
+        <button onClick={() => navigate('/dashboard')} className="hover:text-[#0A2540] transition-colors whitespace-nowrap">Browse Workspace</button>
+        <button onClick={() => navigate('/products')} className="hover:text-[#0A2540] transition-colors whitespace-nowrap">View Products</button>
+        <button onClick={() => navigate('/demand-requests')} className="hover:text-[#0A2540] transition-colors whitespace-nowrap">View Demand Request</button>
+        <button onClick={() => navigate('/blog')} className="hover:text-[#0A2540] transition-colors whitespace-nowrap">Blog</button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-bold text-slate-600 lg:hidden">
         <button onClick={() => navigate('/dashboard')} className="hover:text-[#0A2540] transition-colors">Browse Workspace</button>
         <button onClick={() => navigate('/products')} className="hover:text-[#0A2540] transition-colors">View Products</button>
+        <button onClick={() => navigate('/demand-requests')} className="hover:text-[#0A2540] transition-colors">View Demand Request</button>
         <button onClick={() => navigate('/blog')} className="hover:text-[#0A2540] transition-colors">Blog</button>
       </div>
 
@@ -157,6 +165,7 @@ export function Footer() {
             <h4 className="text-white font-bold text-sm uppercase tracking-widest">Solutions</h4>
             <ul className="space-y-4 text-sm">
               <li><button onClick={() => { window.scrollTo(0, 0); navigate('/products'); }} className="hover:text-white transition-colors">Our Products</button></li>
+              <li><button onClick={() => { window.scrollTo(0, 0); navigate('/demand-requests'); }} className="hover:text-white transition-colors">View Demand Request</button></li>
               <li><button onClick={() => { window.scrollTo(0, 0); navigate('/news'); }} className="hover:text-white transition-colors">Newspage</button></li>
               <li><button onClick={() => { window.scrollTo(0, 0); navigate('/blog'); }} className="hover:text-white transition-colors">Blog</button></li>
               <li><button onClick={() => { window.scrollTo(0, 0); navigate('/events'); }} className="hover:text-white transition-colors">Network & Events</button></li>

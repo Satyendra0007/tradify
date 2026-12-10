@@ -7,8 +7,8 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
-export default function Pagination({ page, totalPages, total, limit, onPage }) {
-  // Don't render anything if there are no products at all
+export default function Pagination({ page, totalPages, total, limit, onPage, itemLabel = 'product' }) {
+  // Don't render anything if there are no items at all
   if (!total || total === 0) return null;
 
   const from = Math.min((page - 1) * limit + 1, total);
@@ -30,7 +30,7 @@ export default function Pagination({ page, totalPages, total, limit, onPage }) {
         <span className="font-semibold text-slate-700">{from}–{to}</span>
         {' '}of{' '}
         <span className="font-semibold text-slate-700">{total}</span>
-        {' '}product{total !== 1 ? 's' : ''}
+        {' '}{itemLabel}{total !== 1 ? 's' : ''}
       </p>
 
       {/* Page buttons — only when more than one page */}
