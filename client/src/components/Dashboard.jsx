@@ -1016,14 +1016,14 @@ function DashboardPage() {
                 </div>
               </section>
 
-              <section className="grid gap-4 xl:grid-cols-[1.4fr_0.6fr]">
-                <div className="overflow-hidden rounded-[26px] border border-slate-200 bg-[linear-gradient(135deg,#0c1f38_0%,#11305a_58%,#1a4a87_100%)] px-5 py-5 text-white shadow-[0_16px_50px_rgba(15,23,42,0.12)] sm:px-6 sm:py-6">
-                  <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="max-w-xl">
+              <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="@container overflow-hidden rounded-[26px] border border-slate-200 bg-[linear-gradient(135deg,#0c1f38_0%,#11305a_58%,#1a4a87_100%)] px-5 py-5 text-white shadow-[0_16px_50px_rgba(15,23,42,0.12)] sm:px-6 sm:py-6">
+                  <div className="flex flex-col gap-6 @[700px]:flex-row @[700px]:items-center @[700px]:justify-between">
+                    <div className="min-w-0 @[700px]:w-[225px] @[700px]:shrink-0 @[840px]:w-[265px]">
                       <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-emerald-200">
                         Next Step
                       </div>
-                      <h2 className="mt-3 text-3xl font-black tracking-tight">
+                      <h2 className="mt-3 text-2xl font-black tracking-tight sm:text-[1.75rem] sm:leading-[1.15] @[840px]:text-3xl">
                         Continue your deal progress
                       </h2>
                       <p className="mt-2 max-w-lg text-sm text-sky-100/85">
@@ -1038,7 +1038,7 @@ function DashboardPage() {
                       </button>
                     </div>
 
-                    <div className="grid flex-1 grid-cols-2 gap-4 lg:grid-cols-4">
+                    <div className="grid min-w-0 flex-1 grid-cols-2 gap-4 @[420px]:grid-cols-4 @[420px]:gap-3">
                       {[
                         {
                           label: 'Negotiate',
@@ -1067,19 +1067,30 @@ function DashboardPage() {
                       ].map((step, index) => {
                         const Icon = step.icon;
                         return (
-                          <div key={step.label} className="flex flex-col items-center text-center">
+                          <div key={step.label} className="relative flex min-w-0 flex-col items-center text-center">
+                            {index > 0 ? (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute left-[-6px] right-[calc(50%+28px)] top-6 hidden border-t border-dashed border-white/30 @[420px]:block"
+                              />
+                            ) : null}
+                            {index < 3 ? (
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute left-[calc(50%+28px)] right-[-6px] top-6 hidden border-t border-dashed border-white/30 @[420px]:block"
+                              />
+                            ) : null}
                             <div
                               className={classNames(
-                                'flex h-12 w-12 items-center justify-center rounded-full border text-white',
+                                'relative z-10 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border text-white',
                                 step.tone
                               )}
                             >
                               <Icon className="h-5 w-5" />
                             </div>
-                            <div className={index < 3 ? 'mt-3 hidden h-px w-full border-t border-dashed border-white/30 lg:block' : 'mt-3 hidden h-px w-full lg:block'} />
-                            <div className="mt-2">
-                              <p className="text-sm font-bold">{step.label}</p>
-                              <p className="mt-1 text-xs text-sky-100/80">{step.sub}</p>
+                            <div className="mt-3 w-full min-w-0">
+                              <p className="text-[13px] font-bold leading-tight text-white @[840px]:text-sm">{step.label}</p>
+                              <p className="mt-1 text-xs leading-4 text-sky-100/80">{step.sub}</p>
                             </div>
                           </div>
                         );
